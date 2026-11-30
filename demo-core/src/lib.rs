@@ -13,6 +13,8 @@
 use irradiance::ifd::{ByteOrder, Container, Sensor};
 use sha2::{Digest, Sha256};
 
+mod ha;
+
 #[cfg(target_arch = "wasm32")]
 mod wasm;
 
@@ -464,43 +466,15 @@ impl Developed {
 
         if let Some(cam) = &self.cam {
             let camv = [cam[i * 3], cam[i * 3 + 1], cam[i * 3 + 2]];
-            // Same-colour photosites in the 3x3 neighbourhood, per channel: the
-            // inputs a bilinear demosaic averages.
-            let mut neigh: [Vec<(i32, i32, u16)>; 3] = [vec![], vec![], vec![]];
-            for dy in -1i32..=1 {
-                for dx in -1i32..=1 {
-                    if dx == 0 && dy == 0 {
-                        continue;
-                    }
-                    let nx = rx as i32 + dx;
-                    let ny = ry as i32 + dy;
-                    if nx < 0 || ny < 0 || nx >= g.raw_w as i32 || ny >= g.raw_h as i32 {
-                        continue;
-                    }
-                    if let Some(ch) = self.cfa_at(nx as u32, ny as u32) {
-                        if ch < 3 {
-                            let v = self.raw[(ny as usize) * (g.raw_w as usize) + nx as usize];
-                            neigh[ch as usize].push((dx, dy, v));
-                        }
-                    }
-                }
-            }
+            // Hamilton-Adams explanation (see ha.rs); null near the sensor edge.
             s.push_str(&format!("\"cam\":[{},{},{}],", camv[0], camv[1], camv[2]));
-            s.push_str("\"neighbours\":[");
-            for (c, list) in neigh.iter().enumerate() {
-                if c > 0 {
-                    s.push(',');
+            match self.ha_explain(rx, ry) {
+                Some(ha) => {
+                    let parts: Vec<String> = ha.iter().map(ha::channel_json).collect();
+                    s.push_str(&format!("\"ha\":[{}],", parts.join(",")));
                 }
-                s.push('[');
-                for (k, (dx, dy, v)) in list.iter().enumerate() {
-                    if k > 0 {
-                        s.push(',');
-                    }
-                    s.push_str(&format!("[{dx},{dy},{v}]"));
-                }
-                s.push(']');
+                None => s.push_str("\"ha\":null,"),
             }
-            s.push_str("],");
             let n: Vec<String> = camv.iter().map(|&v| format!("{:.5}", self.norm(v))).collect();
             s.push_str(&format!("\"cam_norm\":[{}],", n.join(",")));
         } else {

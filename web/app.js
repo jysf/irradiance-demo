@@ -86,9 +86,9 @@ function stages(info) {
       title: "3 · Demosaic",
       tag: "camera RGB, no white balance",
       skip: !bayer,
-      body: `<p>Demosaicing fills in each pixel's two missing colours from its neighbours (bilinear interpolation). The checkerboard disappears and every pixel now has red, green and blue.</p><p>The colours are still the <b>camera's own</b>: unbalanced, green-heavy, and linear, so still dark.</p>`,
+      body: `<p>Demosaicing fills in each pixel's two missing colours from its neighbours. irradiance uses <b>Hamilton-Adams</b> directional interpolation: it first builds a full green plane, at each red or blue photosite interpolating along whichever direction (across or down) is changing less, then reconstructs red and blue as differences from that green. Following edges instead of averaging across them avoids the zippering and false colour of plain bilinear. The checkerboard disappears and every pixel now has red, green and blue.</p><p>The colours are still the <b>camera's own</b>: unbalanced, green-heavy, and linear, so still dark.</p>`,
       code: "demosaic::demosaic_into(&s, &raw, &mut rgb)?;",
-      facts: [["method", "bilinear"], ["values", `${fmtInt(px * 3)}, of which ${fmtInt(px * 2)} interpolated`]],
+      facts: [["method", "Hamilton-Adams (directional)"], ["values", `${fmtInt(px * 3)}, of which ${fmtInt(px * 2)} interpolated`]],
     },
     bayer ? {
       key: "Colour",
@@ -218,6 +218,42 @@ function drawLoupe() {
   $("zoomcap").textContent = `8× loupe · ${LOUPE_W} × ${LOUPE_H} px at (${x0}, ${y0})` + (brighten ? " · brightened to show detail" : "");
 }
 
+// ---------- Hamilton-Adams explanation for the trace ----------
+
+const AXIS_NAME = { h: "along the row", v: "down the column", nwse: "along the ↘ diagonal", nesw: "along the ↗ diagonal" };
+
+// Why the library's demosaic produced this channel value. `h` comes from
+// ha.rs, which re-derives the kernel and is checked against the library by
+// `hash --verify`; null near the sensor edge, where the library reflects the
+// border.
+function haWhy(h, c) {
+  if (!h) return "interpolated by Hamilton-Adams (near the sensor edge the kernel reflects the border, so no breakdown here)";
+  // "(mean of a and b) − 5÷4 curvature correction", parenthesised so the
+  // precedence is unambiguous; a tie averages both axes with no correction shown.
+  const corr = (lap) => (lap === 0 ? "" : ` ${lap > 0 ? "−" : "+"} ${fmtInt(Math.abs(lap))}÷4 curvature correction`);
+  const mean = (what, from, lap) => (lap === 0 ? `mean of ${what}${from}` : `(mean of ${what}${from})${corr(lap)}`);
+  if (h.how === "green") {
+    const [ch, cv] = h.cl;
+    const verdict = h.axis === "tie"
+      ? `across ${fmtInt(ch)} and down ${fmtInt(cv)} change equally, so both directions are averaged`
+      : `change ${h.axis === "h" ? `across ${fmtInt(ch)} < down ${fmtInt(cv)}` : `down ${fmtInt(cv)} < across ${fmtInt(ch)}`}, so interpolate ${AXIS_NAME[h.axis]}`;
+    const from = h.axis === "tie" ? `${h.pts.map(fmtInt).join(", ")}` : `${fmtInt(h.pts[0])} and ${fmtInt(h.pts[1])}`;
+    return `pass 1, green plane: ${verdict}: ${h.axis === "tie" ? `mean of green neighbours ${from}` : mean("green neighbours ", from, h.lap)}`;
+  }
+  if (h.how === "diag") {
+    const [cp, cn] = h.cl;
+    const verdict = h.axis === "tie"
+      ? `both diagonals change equally (${fmtInt(cp)}), so both are averaged`
+      : `↘ ${fmtInt(cp)} ${cp < cn ? "<" : ">"} ↗ ${fmtInt(cn)}, so use the diagonal ${h.axis === "nwse" ? "↘" : "↗"}`;
+    const from = h.axis === "tie" ? h.pts.map(fmtInt).join(", ") : `${fmtInt(h.pts[0])} and ${fmtInt(h.pts[1])}`;
+    return `pass 2, ${CH_NAME[c]} from the 4 diagonal neighbours: ${verdict}: ${h.axis === "tie" ? `mean of ${from}` : mean("", from, h.lap)}, using the green plane`;
+  }
+  if (h.how === "diff") {
+    return `pass 2, ${CH_NAME[c]} from its 2 neighbours as a difference from green: ${mean("", `${fmtInt(h.pts[0])} and ${fmtInt(h.pts[1])}`, h.lap)}`;
+  }
+  return "";
+}
+
 // ---------- pixel trace ----------
 
 function trace(x, y) {
@@ -242,8 +278,7 @@ function trace(x, y) {
     const lines = [0, 1, 2].map((c) => {
       const tag = `<span class="sw ${CH_CLASS[c]}"></span>${CH[c]} <b>${fmtInt(t.cam[c])}</b>`;
       if (c === filter) return `${tag} <span class="k">measured</span>`;
-      const ns = t.neighbours[c].map((n) => fmtInt(n[2])).join(", ");
-      return `${tag} <span class="k">from ${t.neighbours[c].length} ${CH_NAME[c]} neighbours (${ns})</span>`;
+      return `${tag} <span class="k">${haWhy(t.ha && t.ha[c], c)}</span>`;
     });
     items.push({ what: "Demosaic", val: lines.join("<br>") + `<br>${src("demosaic::demosaic_into")}` });
     items.push({
