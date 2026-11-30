@@ -97,6 +97,15 @@
   </section>
 
   <footer class="foot">
+    <h3 id="convert">Have a NEF, CR2, ARW or RAF instead?</h3>
+    <p>This page reads DNG only. <a href="https://github.com/dnglab/dnglab">dnglab</a> converts most camera formats to DNG and keeps the mosaic, which is what stages 1–3 show. Check your camera with <code>dnglab cameras</code>.</p>
+    <pre>brew install dnglab          # macOS (Homebrew)
+cargo install dnglab         # anywhere with a Rust toolchain
+
+dnglab convert photo.NEF photo.dng                         # one file; works the same for .CR2 .CR3 .ARW .RAF .ORF .RW2 .PEF
+dnglab convert --embed-raw false photo.ARW photo.dng       # about half the size: leaves out the embedded copy of the original
+dnglab convert -r ~/raws ~/dngs                            # a whole folder, recursively (output folder must exist)</pre>
+    <p>Adobe DNG Converter works too: keep it on the default settings, and do not pick &ldquo;linear&rdquo; (that is already demosaiced).</p>
     <p><b>irradiance</b> is MIT OR Apache-2.0, pure Rust, with no runtime dependencies and no <code>unsafe</code>. It takes bytes and returns pixels: no file I/O, no network. Here it runs as <span id="wasmsize">a few hundred KB</span> of WebAssembly.</p>
     <p>Sample photo: Nikon D300S, from <a href="https://raw.pixls.us/">raw.pixls.us</a> (CC0). Full frames for stages 1–4 are shown linear, as the data really is; the loupe brightens them so detail is visible.</p>
   </footer>
@@ -104,6 +113,6 @@
 
 <div class="drop" id="drop" hidden><div>Drop the DNG to develop it here</div></div>
 
-<script type="module" src="app.js?v=4"></script>
+<script type="module" src="app.js?v=5"></script>
 </body>
 </html>
