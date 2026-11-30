@@ -8,7 +8,8 @@ bundled sample) and step through what happens to it:
 
 1. **Sensor plane:** one number per photosite (`plane::unpack_into`)
 2. **Filter mosaic:** the same numbers, painted by colour filter
-3. **Demosaic:** two of every three colour values interpolated (`demosaic::demosaic_into`)
+3. **Demosaic:** two of every three colour values interpolated, by Hamilton-Adams
+   directional interpolation (`demosaic::demosaic_into`)
 4. **White balance + colour matrix**, crop and orientation (`color::develop_color_into`,
    or `develop::develop_into` for monochrome sensors)
 5. **Tone curve:** sRGB encoding (`tone::encode_srgb16_into`)
@@ -16,7 +17,8 @@ bundled sample) and step through what happens to it:
 It also has:
 
 - **One pixel, all the way through.** Hover anywhere to see that pixel's raw
-  count, its filter colour, the neighbours the demosaic used, the white
+  count, its filter colour, which way the demosaic's gradient classifier
+  interpolated and from which neighbours, the white
   balance and colour matrix, and the final sRGB value. Values labelled with a
   library call are exactly what irradiance produced.
 - **What it cost.** Per-step timings, the buffers the page allocated, the
@@ -76,12 +78,25 @@ median difference is about 13/65535. Files with gain maps or lens corrections
 (most phone DNGs, some Leicas) differ more, because those corrections happen
 inside the develop step; the trace says so on those files.
 
+`--verify` also re-derives the Hamilton-Adams demosaic (direction chosen and
+resulting value, all three channels) on 5,000 random photosites and exits
+non-zero if any differs from the library's output. That is what keeps the
+trace's explanation of the demosaic honest.
+
 ## Limits
 
-- DNG only. Vendor formats (NEF, CR2, ARW, PEF, ...) need converting first,
-  with `dnglab convert` or Adobe DNG Converter, keeping the mosaic (not
-  "linear"). Apple ProRAW is already demosaiced, so stages 2 and 3 have
-  nothing to show.
+- DNG only. Vendor formats (NEF, CR2, ARW, RAF, ...) need converting first,
+  keeping the mosaic (not "linear"):
+
+  ```sh
+  brew install dnglab      # or: cargo install dnglab
+  dnglab convert photo.NEF photo.dng
+  dnglab convert --embed-raw false photo.ARW photo.dng   # about half the size
+  dnglab convert -r ~/raws ~/dngs                        # a folder (must exist)
+  ```
+
+  Adobe DNG Converter works too. Apple ProRAW is already demosaiced, so stages
+  2 and 3 have nothing to show. The page repeats these commands at the bottom.
 - The page refuses files over 100 megapixels before allocating anything:
   irradiance never allocates on the caller's behalf, so the caller sets the
   ceiling, and a browser tab has a few GB of WebAssembly memory at most.

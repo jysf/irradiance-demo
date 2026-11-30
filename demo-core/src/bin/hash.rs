@@ -41,6 +41,13 @@ fn main() {
             "verify  {} px  |mapped - library| /65535: median {:.1}  p90 {:.1}  p99 {:.1}  max {:.1}",
             e.len(), pct(0.5), pct(0.9), pct(0.99), pct(1.0)
         );
+        let (checked, bad) = d.check_ha(5000);
+        if checked > 0 {
+            println!("ha      {checked} photosites: Hamilton-Adams re-derivation vs library, {bad} mismatches");
+            if bad > 0 {
+                std::process::exit(1);
+            }
+        }
         if let Some(m) = d.matrix {
             println!("matrix  {:?}", m);
         }
