@@ -23,6 +23,18 @@ It also has:
   library call are exactly what irradiance produced.
 - **What it cost.** Per-step timings, the buffers the page allocated, the
   network requests made while developing (zero), and a SHA-256 of the output.
+- **Make it monochrome, keep it RAW.** On a colour (Bayer) file, mix the
+  channels into one with plain luminance or one of irradiance's five filter
+  presets (Yellow, Green, Orange, Red, Ortho), preview it, and download the
+  result as a **monochrome DNG**: one linear 16-bit plane (`LinearRaw`, one
+  sample), like a file from a monochrome camera, that raw editors open as a
+  RAW. Uses `color::mono_mix_plane_into` and the `write` feature's
+  `dng::write::write_to_vec`. Gain maps, the bad-pixel fix and lateral
+  chromatic aberration correction are already in the samples. When the file
+  has a lens-distortion warp (Leica Q2, Q3, SL3), an **Include lens
+  correction** toggle (on by default) writes it into the DNG as a single-plane
+  `WarpRectilinear` in `OpcodeList3`, for the raw editor to apply; the
+  page's preview is uncorrected.
 - **Try to break it.** Damages the file 30 ways (truncation, bit flips,
   lying tag counts, offsets past the end, scrambled IFD entries) and runs
   every copy through the full pipeline in a separate worker. Each one either
@@ -82,6 +94,17 @@ inside the develop step; the trace says so on those files.
 resulting value, all three channels) on 5,000 random photosites and exits
 non-zero if any differs from the library's output. That is what keeps the
 trace's explanation of the demosaic honest.
+
+On files whose `OpcodeList1` or `OpcodeList3` holds a required bad-pixel fix
+or lens warp (Leica Q2, Q3, SL3), the stage-3 demosaic view and the trace's
+recovered matrix come from irradiance's stage primitives, which apply gain
+maps only, so the page runs those two on the sensor without those lists. The
+developed stages and the monochrome mix use the full file.
+
+`--mono-dng DIR` writes the monochrome DNG for every mix into `DIR` and prints
+each file's SHA-256, so the page's download can be checked natively (for
+example with Adobe's `dng_validate`). It writes the lens warp as the page's
+default does; add `--no-lens-warp` to leave it out.
 
 ## Limits
 
