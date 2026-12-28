@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100,400;100,600;112,500;112,700&family=JetBrains+Mono:wght@400;600&display=swap">
-<link rel="stylesheet" href="style.css?v=3">
+<link rel="stylesheet" href="style.css?v=4">
 <link rel="modulepreload" href="pkg/irradiance_demo_core.js">
 </head>
 <body>
@@ -24,7 +24,10 @@
         <span class="file-name" id="filename">Loading sample…</span>
         <span class="file-meta" id="filemeta"></span>
       </div>
-      <label class="btn primary" for="fileinput">Open your own DNG</label>
+      <div class="file-actions">
+        <label class="btn primary" for="fileinput">Open your own DNG</label>
+        <button type="button" class="btn" id="restorebtn" hidden>Restore clean file</button>
+      </div>
       <input type="file" id="fileinput" accept=".dng,.DNG,image/x-adobe-dng" hidden>
       <span class="hint">or drop one anywhere · it never leaves your computer</span>
     </div>
@@ -41,12 +44,16 @@
         <div class="loupe-box" id="loupebox" aria-hidden="true"></div>
         <div class="crosshair" id="crosshair" aria-hidden="true"></div>
         <span class="tag" id="fulltag"></span>
+        <button type="button" class="plate-btn" id="brightbtn" aria-pressed="false" hidden>Brighten · B</button>
       </div>
       <p class="cap" id="platecap">Click to move the loupe. Hover to trace a pixel.</p>
     </div>
     <div class="side">
       <div class="loupe">
-        <canvas id="zoom" width="96" height="60" aria-label="8x loupe"></canvas>
+        <div class="loupe-frame">
+          <canvas id="zoom" width="96" height="60" aria-label="8x loupe"></canvas>
+          <div class="loupe-reticle" id="zoomreticle" aria-hidden="true"></div>
+        </div>
         <span class="cap" id="zoomcap"></span>
       </div>
       <div class="notes">
@@ -58,6 +65,7 @@
       <div class="nav">
         <button type="button" class="btn" id="prev">← Previous</button>
         <button type="button" class="btn" id="next">Next →</button>
+        <span class="cap nav-hint">keys: ← → · 1–5 · B</span>
       </div>
     </div>
   </section>
@@ -113,6 +121,6 @@ dnglab convert -r ~/raws ~/dngs                            # a whole folder, rec
 
 <div class="drop" id="drop" hidden><div>Drop the DNG to develop it here</div></div>
 
-<script type="module" src="app.js?v=5"></script>
+<script type="module" src="app.js?v=6"></script>
 </body>
 </html>

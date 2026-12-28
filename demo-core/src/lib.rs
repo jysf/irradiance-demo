@@ -244,8 +244,8 @@ fn probe_matrix(s: &Sensor, neutral: Option<[f64; 3]>) -> Result<Option<[[f64; 3
     let mut m = [[0.0; 3]; 3];
     for j in 0..3 {
         let p = (j + 1) * 3;
-        for i in 0..3 {
-            m[i][j] = (f64::from(dst[p + i]) - f64::from(dst[i])) / f64::from(delta);
+        for (i, row) in m.iter_mut().enumerate() {
+            row[j] = (f64::from(dst[p + i]) - f64::from(dst[i])) / f64::from(delta);
         }
     }
     Ok(Some(m))
@@ -388,8 +388,10 @@ impl Developed {
     }
 
     /// Box-downscaled RGBA8 view of a whole stage. Stages 0-3 are shown linear
-    /// (honest: that is why they look dark); stage 4 is display-encoded.
-    pub fn preview(&self, stage: u32, max_w: u32) -> Vec<u8> {
+    /// by default (honest: that is why they look dark); `brighten` applies the
+    /// same 1/2.2 display gamma as the loupe so full-frame detail can be seen.
+    /// Stage 4 is already display-encoded.
+    pub fn preview(&self, stage: u32, max_w: u32, brighten: bool) -> Vec<u8> {
         let (pw, ph) = self.preview_dims(max_w);
         let (ow, oh) = (self.geo.out_w, self.geo.out_h);
         let mut out = vec![0u8; (pw as usize) * (ph as usize) * 4];
@@ -412,7 +414,9 @@ impl Developed {
                 }
                 let k = ((py as usize) * (pw as usize) + px as usize) * 4;
                 for c in 0..3 {
-                    out[k + c] = ((acc[c] / n.max(1.0)) * 255.0 + 0.5).clamp(0.0, 255.0) as u8;
+                    let v = acc[c] / n.max(1.0);
+                    let v = if brighten && stage != STAGE_SRGB { v.max(0.0).powf(1.0 / 2.2) } else { v };
+                    out[k + c] = (v * 255.0 + 0.5).clamp(0.0, 255.0) as u8;
                 }
                 out[k + 3] = 255;
             }
@@ -582,12 +586,12 @@ impl Developed {
             }
             if let (Some(cam), Some(m)) = (&self.cam, &self.matrix) {
                 let c = [self.norm(cam[i * 3]) as f64, self.norm(cam[i * 3 + 1]) as f64, self.norm(cam[i * 3 + 2]) as f64];
-                for r in 0..3 {
+                for (r, row) in m.iter().enumerate() {
                     let lib = f64::from(self.lin[oi * 3 + r]);
                     if lib == 0.0 || lib == 65535.0 {
                         continue;
                     }
-                    let mine = (m[r][0] * c[0] + m[r][1] * c[1] + m[r][2] * c[2]) * 65535.0;
+                    let mine = (row[0] * c[0] + row[1] * c[1] + row[2] * c[2]) * 65535.0;
                     worst = worst.max((mine - lib).abs());
                 }
             } else {

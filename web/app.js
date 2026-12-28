@@ -29,9 +29,11 @@ const state = {
   session: null,
   info: null,
   stage: 0,
+  brightenPlate: false,
   previews: new Map(),
   loupe: [0, 0],       // centre, output-frame px
-  bytes: null,         // the original file, kept for the stress test
+  bytes: null,         // the clean original file, kept for the stress test
+  cleanMeta: null,
   fileName: "",
   netDuring: 0,
   wasmBytes: null,
@@ -162,15 +164,16 @@ function step(dir) {
   if (i >= 0 && i < 5) showStage(i);
 }
 
-function getPreview(stage) {
-  if (!state.previews.has(stage)) {
+function getPreview(stage, brighten) {
+  const key = `${stage}:${brighten ? 1 : 0}`;
+  if (!state.previews.has(key)) {
     const s = state.session;
     const w = s.preview_width(PREVIEW_MAX);
     const h = s.preview_height(PREVIEW_MAX);
-    const data = s.preview(stage, PREVIEW_MAX);
-    state.previews.set(stage, new ImageData(new Uint8ClampedArray(data.buffer, data.byteOffset, data.byteLength), w, h));
+    const data = s.preview(stage, PREVIEW_MAX, brighten);
+    state.previews.set(key, new ImageData(new Uint8ClampedArray(data.buffer, data.byteOffset, data.byteLength), w, h));
   }
-  return state.previews.get(stage);
+  return state.previews.get(key);
 }
 
 function showStage(i) {
@@ -180,12 +183,18 @@ function showStage(i) {
     k.setAttribute("aria-selected", String(j === i));
     k.tabIndex = j === i ? 0 : -1;
   });
-  const img = getPreview(i);
+  const linearStage = i < 4;
+  const brighten = linearStage && state.brightenPlate;
+  const img = getPreview(i, brighten);
   const c = $("full");
   c.width = img.width;
   c.height = img.height;
   c.getContext("2d").putImageData(img, 0, 0);
-  $("fulltag").textContent = st.tag;
+  $("fulltag").textContent = st.tag + (brighten ? " · brightened to show detail" : "");
+  const bb = $("brightbtn");
+  bb.hidden = !linearStage;
+  bb.setAttribute("aria-pressed", String(state.brightenPlate));
+  bb.textContent = state.brightenPlate ? "Brightened · Linear (B)" : "Brighten · B";
   $("title").textContent = st.title;
   $("body").innerHTML = st.body;
   $("code").textContent = st.code;
@@ -194,6 +203,12 @@ function showStage(i) {
   $("next").disabled = ![1, 2, 3, 4].some((j) => j > i && stageAllowed(j));
   drawLoupe();
   trace(...(state.hover || state.loupe));
+}
+
+function toggleBrighten() {
+  if (!state.session || state.stage >= 4) return;
+  state.brightenPlate = !state.brightenPlate;
+  showStage(state.stage);
 }
 
 function loupeOrigin() {
@@ -319,6 +334,21 @@ function trace(x, y) {
   $("tracenote").textContent = (ops[0] || ops[1] || ops[2])
     ? "This file has opcode lists (gain maps or lens corrections). They act inside the develop step, so the derived values above are approximate there; every value marked with a library call is exact."
     : "Every value marked with a library call is exactly what irradiance produced for this pixel.";
+  updateReticle(t.x, t.y);
+}
+
+function updateReticle(x, y) {
+  const [x0, y0] = loupeOrigin();
+  const ret = $("zoomreticle").style;
+  if (x >= x0 && x < x0 + LOUPE_W && y >= y0 && y < y0 + LOUPE_H) {
+    ret.display = "block";
+    ret.left = ((x - x0) / LOUPE_W) * 100 + "%";
+    ret.top = ((y - y0) / LOUPE_H) * 100 + "%";
+    ret.width = (100 / LOUPE_W) + "%";
+    ret.height = (100 / LOUPE_H) + "%";
+  } else {
+    ret.display = "none";
+  }
 }
 
 function plateCoords(ev, el) {
@@ -329,11 +359,19 @@ function plateCoords(ev, el) {
   return [x, y, (ev.clientX - r.left) / r.width, (ev.clientY - r.top) / r.height];
 }
 
+function zoomCoords(ev, zoom) {
+  const r = zoom.getBoundingClientRect();
+  const [x0, y0] = loupeOrigin();
+  const lx = Math.max(0, Math.min(LOUPE_W - 1, Math.floor(((ev.clientX - r.left) / r.width) * LOUPE_W)));
+  const ly = Math.max(0, Math.min(LOUPE_H - 1, Math.floor(((ev.clientY - r.top) / r.height) * LOUPE_H)));
+  return [x0 + lx, y0 + ly];
+}
+
 function wireInteractions() {
   const plate = $("plate");
   const cross = $("crosshair");
   plate.addEventListener("mousemove", (ev) => {
-    if (!state.session) return;
+    if (!state.session || ev.target.closest("button")) return;
     const [x, y, fx, fy] = plateCoords(ev, $("full"));
     state.hover = [x, y];
     cross.style.display = "block";
@@ -347,30 +385,57 @@ function wireInteractions() {
     if (state.session) trace(...state.loupe);
   });
   plate.addEventListener("click", (ev) => {
-    if (!state.session) return;
+    if (!state.session || ev.target.closest("button")) return;
     const [x, y] = plateCoords(ev, $("full"));
     state.loupe = [x, y];
     drawLoupe();
     trace(x, y);
   });
-  const zoom = $("zoom");
-  zoom.addEventListener("mousemove", (ev) => {
-    if (!state.session) return;
-    const r = zoom.getBoundingClientRect();
-    const [x0, y0] = loupeOrigin();
-    const x = x0 + Math.min(LOUPE_W - 1, Math.floor(((ev.clientX - r.left) / r.width) * LOUPE_W));
-    const y = y0 + Math.min(LOUPE_H - 1, Math.floor(((ev.clientY - r.top) / r.height) * LOUPE_H));
-    state.hover = [x, y];
-    trace(x, y);
+  $("brightbtn").addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    toggleBrighten();
   });
-  zoom.addEventListener("mouseleave", () => { state.hover = null; if (state.session) trace(...state.loupe); });
+  const zoom = $("zoom");
+  const traceFromZoom = (ev) => {
+    if (!state.session) return;
+    const [x, y] = zoomCoords(ev, zoom);
+    state.hover = [x, y];
+    const { out_w, out_h } = state.info;
+    cross.style.display = "block";
+    cross.style.left = ((x + 0.5) / out_w) * 100 + "%";
+    cross.style.top = ((y + 0.5) / out_h) * 100 + "%";
+    trace(x, y);
+  };
+  zoom.addEventListener("mousemove", traceFromZoom);
+  zoom.addEventListener("pointerdown", (ev) => {
+    if (ev.pointerType === "touch") { zoom.setPointerCapture(ev.pointerId); traceFromZoom(ev); }
+  });
+  zoom.addEventListener("pointermove", (ev) => {
+    if (ev.pointerType === "touch") traceFromZoom(ev);
+  });
+  zoom.addEventListener("mouseleave", () => {
+    state.hover = null;
+    cross.style.display = "none";
+    if (state.session) trace(...state.loupe);
+  });
 
   $("prev").addEventListener("click", () => step(-1));
   $("next").addEventListener("click", () => step(1));
+  $("restorebtn").addEventListener("click", () => {
+    if (state.bytes && state.cleanMeta) {
+      develop(state.bytes, { ...state.cleanMeta, loupe: state.loupe, keepStress: true });
+    }
+  });
   document.addEventListener("keydown", (e) => {
-    if (!state.session || e.target.closest("input, textarea")) return;
+    if (!state.session || e.target.closest("input, textarea") || e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.key === "ArrowRight") step(1);
-    if (e.key === "ArrowLeft") step(-1);
+    else if (e.key === "ArrowLeft") step(-1);
+    else if (e.key >= "1" && e.key <= "5") {
+      const idx = Number(e.key) - 1;
+      if (stageAllowed(idx)) showStage(idx);
+    } else if (e.key === "b" || e.key === "B") {
+      toggleBrighten();
+    }
   });
 
   $("fileinput").addEventListener("change", async (e) => {
@@ -449,7 +514,11 @@ async function develop(bytes, meta) {
   state.session = session;
   state.info = JSON.parse(session.info_json());
   state.previews.clear();
-  state.bytes = bytes;
+  if (!meta.isCorrupt) {
+    state.bytes = bytes;
+    state.cleanMeta = { name: meta.name, credit: meta.credit };
+  }
+  $("restorebtn").hidden = !meta.isCorrupt;
   state.fileName = meta.name;
   const { out_w, out_h } = state.info;
   state.loupe = meta.loupe && meta.loupe[0] < out_w && meta.loupe[1] < out_h
@@ -465,7 +534,7 @@ async function develop(bytes, meta) {
   showStage(state.stage);
   renderPerf();
   $("breakbtn").disabled = false;
-  resetStress();
+  if (!meta.isCorrupt && !meta.keepStress) resetStress();
   status("");
   return true;
 }
@@ -511,7 +580,8 @@ function newWorker() {
     if (p) { pending.delete(e.data.id); p(e.data); }
   };
   worker.onerror = (e) => {
-    // An uncaught trap kills the module; fail everything in flight.
+    // An uncaught trap kills the module; terminate, reset, and fail everything in flight.
+    if (worker) { worker.terminate(); worker = null; }
     for (const [id, p] of pending) { pending.delete(id); p({ id, crash: e.message || "worker error" }); }
   };
 }
@@ -519,6 +589,7 @@ function newWorker() {
 function runInWorker(bytes) {
   if (!worker) newWorker();
   const id = ++jobId;
+  const copy = bytes.slice();
   return new Promise((resolve) => {
     const timer = setTimeout(() => {
       pending.delete(id);
@@ -526,7 +597,7 @@ function runInWorker(bytes) {
       resolve({ id, crash: "timed out after 30 s" });
     }, 30000);
     pending.set(id, (d) => { clearTimeout(timer); resolve(d); });
-    worker.postMessage({ id, bytes }, [bytes.buffer]);
+    worker.postMessage({ id, bytes: copy }, [copy.buffer]);
   });
 }
 
@@ -548,24 +619,28 @@ function ifdEntries(b) {
   if (b.length < 8) return null;
   const le = b[0] === 0x49;
   const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  const u16 = (off) => (off >= 0 && off + 2 <= b.byteLength ? dv.getUint16(off, le) : null);
+  const u32 = (off) => (off >= 0 && off + 4 <= b.byteLength ? dv.getUint32(off, le) : null);
   const entries = [];
   const readIfd = (off, where) => {
-    if (off + 2 > b.length) return [];
-    const n = dv.getUint16(off, le);
+    const n = off == null ? null : u16(off);
+    if (n == null) return [];
     const found = [];
-    for (let i = 0; i < n && off + 2 + 12 * (i + 1) <= b.length; i++) {
+    for (let i = 0; i < n && off + 2 + 12 * (i + 1) <= b.byteLength; i++) {
       const at = off + 2 + 12 * i;
       found.push({ at, tag: dv.getUint16(at, le), where });
     }
     return found;
   };
-  const ifd0 = readIfd(dv.getUint32(4, le), "IFD0");
+  const ifd0 = readIfd(u32(4), "IFD0");
   entries.push(...ifd0);
   const sub = ifd0.find((e) => e.tag === 0x014a);
   if (sub) {
-    const count = dv.getUint32(sub.at + 4, le);
-    const offs = count === 1 ? [dv.getUint32(sub.at + 8, le)]
-      : Array.from({ length: Math.min(count, 8) }, (_, k) => dv.getUint32(dv.getUint32(sub.at + 8, le) + 4 * k, le));
+    const count = u32(sub.at + 4) || 0;
+    const valOff = u32(sub.at + 8);
+    const offs = count === 1 && valOff != null ? [valOff]
+      : valOff != null ? Array.from({ length: Math.min(count, 8) }, (_, k) => u32(valOff + 4 * k)).filter((o) => o != null)
+      : [];
     offs.forEach((o, k) => entries.push(...readIfd(o, `SubIFD ${k}`)));
   }
   return { le, dv, entries };
@@ -666,7 +741,25 @@ async function runStress() {
     $("t-crash").className = "num " + (counts.crash ? "some" : "zero");
     const li = document.createElement("li");
     li.innerHTML = `<span class="how">${i + 1}. ${name}: ${how}</span><span class="res ${cls}"></span>`;
-    li.querySelector(".res").textContent = text;
+    const resEl = li.querySelector(".res");
+    resEl.textContent = text;
+    if (d.result && d.result.ok) {
+      const viewBtn = document.createElement("button");
+      viewBtn.type = "button";
+      viewBtn.className = "log-inspect";
+      viewBtn.textContent = "inspect";
+      const damaged = bytes;
+      const label = `${i + 1}. ${name}: ${how}`;
+      viewBtn.addEventListener("click", () => {
+        develop(damaged, {
+          name: `${state.cleanMeta ? state.cleanMeta.name : state.fileName} (corrupted #${i + 1})`,
+          credit: label,
+          loupe: state.loupe,
+          isCorrupt: true,
+        });
+      });
+      resEl.appendChild(viewBtn);
+    }
     log.prepend(li);
   }
   btn.textContent = `Corrupt the file ${STRESS_TRIALS} times again`;
