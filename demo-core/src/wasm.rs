@@ -1,6 +1,6 @@
 //! Browser bindings. Thin: every method forwards to `Developed`.
 
-use crate::{try_develop as try_develop_core, Developed};
+use crate::{mono_mixes_json as mono_mixes_json_core, try_develop as try_develop_core, Developed};
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
@@ -66,6 +66,22 @@ impl Session {
     pub fn trace_json(&self, x: u32, y: u32) -> String {
         self.inner.trace_json(x, y)
     }
+
+    /// RGBA8, `preview_width x preview_height`: monochrome mix `mix`, sRGB-encoded.
+    pub fn mono_preview(&mut self, mix: u32, max_w: u32) -> Result<Vec<u8>, JsError> {
+        self.inner.mono_preview(mix, max_w).map_err(|e| JsError::new(&e))
+    }
+
+    /// The bytes of a monochrome DNG of mix `mix`.
+    pub fn mono_dng(&mut self, mix: u32) -> Result<Vec<u8>, JsError> {
+        self.inner.mono_dng(mix).map_err(|e| JsError::new(&e))
+    }
+}
+
+/// JSON list of the monochrome mix names, in index order.
+#[wasm_bindgen]
+pub fn mono_mixes_json() -> String {
+    mono_mixes_json_core()
 }
 
 /// Run the pipeline on (possibly corrupted) bytes; returns a JSON outcome.

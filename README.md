@@ -23,6 +23,15 @@ It also has:
   library call are exactly what irradiance produced.
 - **What it cost.** Per-step timings, the buffers the page allocated, the
   network requests made while developing (zero), and a SHA-256 of the output.
+- **Make it monochrome, keep it RAW.** On a colour (Bayer) file, mix the
+  channels into one with plain luminance or one of irradiance's five filter
+  presets (Yellow, Green, Orange, Red, Ortho), preview it, and download the
+  result as a **monochrome DNG**: one linear 16-bit plane (`LinearRaw`, one
+  sample), like a file from a monochrome camera, that raw editors open as a
+  RAW. Uses `color::mono_mix_plane_into` and the `write` feature's
+  `dng::write::write_to_vec`. Gain maps and the bad-pixel fix are already in
+  the samples; a lens warp (`OpcodeList3`) is not carried over, and the page
+  says so when the source has one.
 - **Try to break it.** Damages the file 30 ways (truncation, bit flips,
   lying tag counts, offsets past the end, scrambled IFD entries) and runs
   every copy through the full pipeline in a separate worker. Each one either
@@ -82,6 +91,10 @@ inside the develop step; the trace says so on those files.
 resulting value, all three channels) on 5,000 random photosites and exits
 non-zero if any differs from the library's output. That is what keeps the
 trace's explanation of the demosaic honest.
+
+`--mono-dng DIR` writes the monochrome DNG for every mix into `DIR` and prints
+each file's SHA-256, so the page's download can be checked natively (for
+example with Adobe's `dng_validate`).
 
 ## Limits
 

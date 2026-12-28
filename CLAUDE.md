@@ -33,6 +33,6 @@ There is no unit-test suite or JS build step; `just test` is the hash comparison
 ## Gotchas
 
 - `build.sh` explicitly puts rustup's stable toolchain first on `PATH`. A Homebrew `rustc` has no wasm32 std and fails with "can't find crate for `std`"; don't "simplify" that away.
-- `irradiance` is pinned to the published crate (`0.2.6`) on purpose, to behave as an adopter would; don't switch to a path/git dependency.
+- `irradiance` is pinned to the published crate (`0.3.1`, with the `write` feature for the monochrome DNG export) on purpose, to behave as an adopter would; don't switch to a path/git dependency.
 - Output must be platform-independent (irradiance's tone curve is a LUT, not `powf`); avoid introducing float maths in `demo-core` that would make native and wasm hashes differ.
 - The page rejects files over 100 megapixels before allocating, since irradiance never allocates on the caller's behalf.

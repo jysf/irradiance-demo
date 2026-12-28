@@ -10,7 +10,9 @@
 //! irradiance call. Values this crate derives for display (normalised camera
 //! RGB, the recovered colour matrix) are labelled as derived in the UI.
 
-use irradiance::ifd::{ByteOrder, Container, Sensor};
+use irradiance::color::FilterPreset;
+use irradiance::dng::write::{write_to_vec, Framing, WriteOptions};
+use irradiance::ifd::{ByteOrder, Container, Rational, Sensor};
 use sha2::{Digest, Sha256};
 
 mod ha;
@@ -145,6 +147,79 @@ pub struct Developed {
     pub timings: Vec<(&'static str, f64)>,
     pub sha256: String,
     pub input_bytes: usize,
+    /// The parsed sensor, kept for the monochrome mix and DNG export.
+    pub sensor: Sensor,
+    /// Source strings the monochrome DNG carries over.
+    pub source: SourceStrings,
+    /// The last monochrome mix: (mix index, sensor-geometry plane).
+    mono: Option<(u32, Vec<u16>)>,
+}
+
+/// ASCII tags read from the source's IFD0 for the monochrome DNG.
+#[derive(Clone, Debug, Default)]
+pub struct SourceStrings {
+    pub unique_camera_model: String,
+    pub date_time: String,
+}
+
+/// The monochrome mixes the page offers: index 0 is plain luminance, then
+/// irradiance's frozen `FilterPreset`s in their published order.
+pub fn mono_mix_count() -> u32 {
+    1 + FilterPreset::ALL.len() as u32
+}
+
+/// Display name of mix `i`, or `None` when out of range.
+pub fn mono_mix_name(i: u32) -> Option<&'static str> {
+    if i == 0 {
+        Some("Luminance")
+    } else {
+        FilterPreset::ALL.get(i as usize - 1).map(|p| p.name())
+    }
+}
+
+/// Linear-sRGB weights of mix `i`. Luminance is the Rec. 709 / sRGB Y row,
+/// exact rationals summing to one.
+fn mono_mix_weights(i: u32) -> Option<[Rational; 3]> {
+    if i == 0 {
+        Some([
+            Rational { num: 2126, den: 10000 },
+            Rational { num: 7152, den: 10000 },
+            Rational { num: 722, den: 10000 },
+        ])
+    } else {
+        FilterPreset::ALL.get(i as usize - 1).map(|p| p.weights())
+    }
+}
+
+/// JSON list of the mix names, in index order.
+pub fn mono_mixes_json() -> String {
+    let names: Vec<String> = (0..mono_mix_count()).filter_map(mono_mix_name).map(json_str).collect();
+    format!("[{}]", names.join(","))
+}
+
+/// Printable ASCII only (what the DNG writer accepts), trimmed and capped at
+/// 1024 bytes; `None` when nothing is left.
+fn dng_ascii(s: &str) -> Option<String> {
+    let clean: String = s.chars().filter(|c| (' '..='~').contains(c)).take(1024).collect();
+    let clean = clean.trim().to_string();
+    if clean.is_empty() {
+        None
+    } else {
+        Some(clean)
+    }
+}
+
+/// TIFF `DateTime` form `YYYY:MM:DD HH:MM:SS`, checked for shape only.
+fn tiff_date_time(s: &str) -> Option<&str> {
+    let b = s.as_bytes();
+    let shape_ok = b.len() == 19
+        && b.iter().enumerate().all(|(i, &c)| match i {
+            4 | 7 => c == b':',
+            10 => c == b' ',
+            13 | 16 => c == b':',
+            _ => c.is_ascii_digit(),
+        });
+    shape_ok.then_some(s)
 }
 
 fn err<E: std::fmt::Display>(e: E) -> String {
@@ -302,6 +377,10 @@ impl Developed {
         lap("tone", &mut t, &mut timings);
 
         let sha256 = hash_u16(&srgb);
+        let source = SourceStrings {
+            unique_camera_model: ascii_tag(&c, &bytes, 50708),
+            date_time: ascii_tag(&c, &bytes, 306),
+        };
         Ok(Developed {
             info,
             geo,
@@ -314,6 +393,9 @@ impl Developed {
             timings,
             sha256,
             input_bytes: bytes.len(),
+            sensor: s,
+            source,
+            mono: None,
         })
     }
 
@@ -604,6 +686,108 @@ impl Developed {
         errs.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
         errs
     }
+}
+
+impl Developed {
+    /// Run (or reuse) monochrome mix `mix` over the whole sensor plane with
+    /// `color::mono_mix_plane_into`: levels, gain maps, demosaic and the
+    /// camera matrix are the library's, then each pixel's linear-sRGB triple
+    /// is folded with the mix's weights. Bayer files only.
+    fn mono_plane(&mut self, mix: u32) -> Result<&[u16], String> {
+        if !self.is_bayer() {
+            return Err("the monochrome mix needs a colour (Bayer) DNG; this file is already monochrome".into());
+        }
+        let weights = mono_mix_weights(mix).ok_or_else(|| format!("no monochrome mix {mix}"))?;
+        if self.mono.as_ref().map(|(m, _)| *m) != Some(mix) {
+            let mut plane = match self.mono.take() {
+                Some((_, buf)) => buf,
+                None => vec![0u16; self.raw.len()],
+            };
+            irradiance::color::mono_mix_plane_into(&self.sensor, &self.raw, &weights, &mut plane).map_err(err)?;
+            self.mono = Some((mix, plane));
+        }
+        Ok(self.mono.as_ref().map(|(_, p)| p.as_slice()).unwrap_or(&[]))
+    }
+
+    /// Box-downscaled RGBA8 preview of mix `mix` in the output frame (crop and
+    /// orientation applied), sRGB-encoded with irradiance's tone curve so it
+    /// reads like stage 5.
+    pub fn mono_preview(&mut self, mix: u32, max_w: u32) -> Result<Vec<u8>, String> {
+        let geo = self.geo;
+        let (pw, ph) = self.preview_dims(max_w);
+        let plane = self.mono_plane(mix)?;
+        let mut out = vec![0u8; (pw as usize) * (ph as usize) * 4];
+        let (ow, oh) = (geo.out_w, geo.out_h);
+        for py in 0..ph {
+            let y0 = (u64::from(py) * u64::from(oh) / u64::from(ph)) as u32;
+            let y1 = ((u64::from(py + 1) * u64::from(oh) / u64::from(ph)) as u32).max(y0 + 1).min(oh);
+            for px in 0..pw {
+                let x0 = (u64::from(px) * u64::from(ow) / u64::from(pw)) as u32;
+                let x1 = ((u64::from(px + 1) * u64::from(ow) / u64::from(pw)) as u32).max(x0 + 1).min(ow);
+                let (mut acc, mut n) = (0u64, 0u64);
+                for y in y0..y1 {
+                    for x in x0..x1 {
+                        let (rx, ry) = geo.out_to_raw(x, y);
+                        acc += u64::from(plane[(ry as usize) * (geo.raw_w as usize) + rx as usize]);
+                        n += 1;
+                    }
+                }
+                let lin = [(acc / n.max(1)) as u16];
+                let mut enc = [0u16];
+                irradiance::tone::encode_srgb16_into(&lin, &mut enc).map_err(err)?;
+                let v = ((u32::from(enc[0]) * 255 + 32767) / 65535) as u8;
+                let k = ((py as usize) * (pw as usize) + px as usize) * 4;
+                out[k..k + 4].copy_from_slice(&[v, v, v, 255]);
+            }
+        }
+        Ok(out)
+    }
+
+    /// Write mix `mix` as a monochrome DNG with `dng::write::write_to_vec`:
+    /// one linear 16-bit plane (`LinearRaw`, one sample), already levelled,
+    /// so black is 0 and white 65535. The active area is kept, the default
+    /// crop and orientation carried over. Opcode lists are not: the gain maps
+    /// and bad-pixel fix are already in the samples, and a lens warp is left
+    /// out (the page says so when the source has one).
+    pub fn mono_dng(&mut self, mix: u32) -> Result<Vec<u8>, String> {
+        let name = mono_mix_name(mix).ok_or_else(|| format!("no monochrome mix {mix}"))?;
+        let (w, h) = (self.sensor.width, self.sensor.height);
+        let make = dng_ascii(&self.info.make);
+        let model = dng_ascii(&self.info.model);
+        let base_model = dng_ascii(&self.source.unique_camera_model)
+            .or_else(|| dng_ascii(&format!("{} {}", self.info.make, self.info.model)))
+            .unwrap_or_else(|| "Unknown camera".into());
+        // A distinct UniqueCameraModel, so no reader applies the colour
+        // camera's profile to a monochrome file.
+        let unique = dng_ascii(&format!("{base_model} monochrome mix ({name})")).unwrap_or(base_model);
+        let software = format!("Anatomy of a RAW, irradiance 0.3.1, monochrome mix {name}");
+        let date_time = self.source.date_time.clone();
+        let default_crop = match (self.sensor.default_crop_origin, self.sensor.default_crop_size) {
+            (Some(o), Some(s)) => Some((o, s)),
+            _ => None,
+        };
+        let active_area = self.sensor.active_area;
+        let orientation = self.sensor.orientation.unwrap_or(1).clamp(1, 8) as u16;
+
+        let plane = self.mono_plane(mix)?;
+        let mut o = WriteOptions::default();
+        o.framing = Framing::FullActiveArea;
+        o.active_area = active_area;
+        o.default_crop = default_crop;
+        o.orientation = orientation;
+        o.white_level = 65535;
+        o.unique_camera_model = Some(&unique);
+        o.make = make.as_deref();
+        o.model = model.as_deref();
+        o.software = Some(&software);
+        o.date_time = tiff_date_time(&date_time);
+        write_to_vec(plane, w, h, &o, MAX_PIXELS as usize).map_err(err)
+    }
+}
+
+/// SHA-256 of a byte buffer, hex.
+pub fn hash_bytes(b: &[u8]) -> String {
+    Sha256::digest(b).iter().map(|x| format!("{x:02x}")).collect()
 }
 
 pub fn hash_u16(v: &[u16]) -> String {

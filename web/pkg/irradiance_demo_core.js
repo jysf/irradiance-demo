@@ -32,6 +32,35 @@ export class Session {
         return ret !== 0;
     }
     /**
+     * The bytes of a monochrome DNG of mix `mix`.
+     * @param {number} mix
+     * @returns {Uint8Array}
+     */
+    mono_dng(mix) {
+        const ret = wasm.session_mono_dng(this.__wbg_ptr, mix);
+        if (ret[3]) {
+            throw takeFromExternrefTable0(ret[2]);
+        }
+        var v1 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+        return v1;
+    }
+    /**
+     * RGBA8, `preview_width x preview_height`: monochrome mix `mix`, sRGB-encoded.
+     * @param {number} mix
+     * @param {number} max_w
+     * @returns {Uint8Array}
+     */
+    mono_preview(mix, max_w) {
+        const ret = wasm.session_mono_preview(this.__wbg_ptr, mix, max_w);
+        if (ret[3]) {
+            throw takeFromExternrefTable0(ret[2]);
+        }
+        var v1 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+        return v1;
+    }
+    /**
      * Develop a whole DNG file. Throws the library's error message on failure.
      * @param {Uint8Array | number[]} bytes
      */
@@ -124,6 +153,23 @@ export class Session {
     }
 }
 if (Symbol.dispose) Session.prototype[Symbol.dispose] = Session.prototype.free;
+
+/**
+ * JSON list of the monochrome mix names, in index order.
+ * @returns {string}
+ */
+export function mono_mixes_json() {
+    let deferred1_0;
+    let deferred1_1;
+    try {
+        const ret = wasm.mono_mixes_json();
+        deferred1_0 = ret[0];
+        deferred1_1 = ret[1];
+        return getStringFromWasm0(ret[0], ret[1]);
+    } finally {
+        wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
+    }
+}
 
 export function start() {
     wasm.start();

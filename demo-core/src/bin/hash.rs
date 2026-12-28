@@ -5,14 +5,18 @@
 //!
 //! `--verify` also checks the page's output->raw mapping and recovered colour
 //! matrix against the library's own output on random pixels.
+//!
+//! `--mono-dng DIR` writes the page's monochrome DNG for every mix into DIR
+//! and prints each file's SHA-256 (Bayer files only).
 
-use irradiance_demo_core::Developed;
+use irradiance_demo_core::{hash_bytes, mono_mix_count, mono_mix_name, Developed};
 use std::time::Instant;
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let Some(path) = args.iter().find(|a| !a.starts_with("--")) else {
-        eprintln!("usage: hash <file.dng> [--verify]");
+    let mono_dir = args.iter().position(|a| a == "--mono-dng").and_then(|i| args.get(i + 1)).cloned();
+    let Some(path) = args.iter().find(|a| !a.starts_with("--") && Some(*a) != mono_dir.as_ref()) else {
+        eprintln!("usage: hash <file.dng> [--verify] [--mono-dng DIR]");
         std::process::exit(2);
     };
     let verify = args.iter().any(|a| a == "--verify");
@@ -22,7 +26,7 @@ fn main() {
     });
     let t0 = Instant::now();
     let clock = || t0.elapsed().as_secs_f64() * 1000.0;
-    let d = match Developed::run(bytes, &clock) {
+    let mut d = match Developed::run(bytes, &clock) {
         Ok(d) => d,
         Err(e) => {
             eprintln!("{path}: {e}");
@@ -50,6 +54,21 @@ fn main() {
         }
         if let Some(m) = d.matrix {
             println!("matrix  {:?}", m);
+        }
+    }
+    if let Some(dir) = mono_dir {
+        for mix in 0..mono_mix_count() {
+            let name = mono_mix_name(mix).unwrap_or("mix");
+            let dng = d.mono_dng(mix).unwrap_or_else(|e| {
+                eprintln!("{path}: monochrome DNG ({name}): {e}");
+                std::process::exit(1);
+            });
+            let out = std::path::Path::new(&dir).join(format!("mono-{}.dng", name.to_lowercase()));
+            std::fs::write(&out, &dng).unwrap_or_else(|e| {
+                eprintln!("cannot write {}: {e}", out.display());
+                std::process::exit(1);
+            });
+            println!("mono    {name:<10} {}  {} bytes  {}", hash_bytes(&dng), dng.len(), out.display());
         }
     }
 }
