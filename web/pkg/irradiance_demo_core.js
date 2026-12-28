@@ -64,10 +64,11 @@ export class Session {
      * RGBA8, `preview_width x preview_height`.
      * @param {number} stage
      * @param {number} max_w
+     * @param {boolean} brighten
      * @returns {Uint8Array}
      */
-    preview(stage, max_w) {
-        const ret = wasm.session_preview(this.__wbg_ptr, stage, max_w);
+    preview(stage, max_w, brighten) {
+        const ret = wasm.session_preview(this.__wbg_ptr, stage, max_w, brighten);
         var v1 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
         wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
         return v1;

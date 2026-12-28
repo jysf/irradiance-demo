@@ -54,8 +54,8 @@ impl Session {
     }
 
     /// RGBA8, `preview_width x preview_height`.
-    pub fn preview(&self, stage: u32, max_w: u32) -> Vec<u8> {
-        self.inner.preview(stage, max_w)
+    pub fn preview(&self, stage: u32, max_w: u32, brighten: bool) -> Vec<u8> {
+        self.inner.preview(stage, max_w, brighten)
     }
 
     /// RGBA8, `w x h`, full resolution, output-frame coordinates.
