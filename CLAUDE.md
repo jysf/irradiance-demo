@@ -16,7 +16,7 @@ just build     # ./build.sh: rebuild web/pkg (wasm-pack, release, --target web)
 just dev       # serve web/ at http://localhost:8765
 just hash      # native SHA-256 of the sample's output (or `just hash path/to.dng`)
 just verify    # same, plus --verify: checks the page's pixel-mapping/colour-matrix bookkeeping vs. the library
-just test      # fails unless the sample's native hash matches the reference in the justfile/README
+just test      # fails unless the sample's native hashes (developed output, Red-mix mono DNG) match the references
 just check     # pre-push gate (currently just `test`)
 ```
 
@@ -26,7 +26,8 @@ There is no unit-test suite or JS build step; `just test` is the hash comparison
 
 - `demo-core/` is one Rust crate built as both `cdylib` and `rlib`. `src/lib.rs` holds all logic as plain Rust (runs on native and wasm32); `src/wasm.rs` is only the `wasm-bindgen` wrapper, compiled under `cfg(target_arch = "wasm32")`. Put logic in `lib.rs`, not `wasm.rs`, so the native `hash` binary can exercise it and keep the cross-platform hash check meaningful.
 - Pipeline stages are indexed by the `STAGE_*` constants in `lib.rs` and the core keeps every intermediate buffer so the UI can show and trace them. Anything labelled as the library's value in the UI must come straight from an irradiance call; values the crate derives for display (normalised camera RGB, recovered colour matrix) are labelled "derived".
-- `web/` is the whole site, served as-is: `index.html`, `style.css`, `app.js` (UI, canvas rendering, trace), `corrupt-worker.js` (runs each damaged copy of the file in a separate worker so a panic/hang can't take the page down).
+- `src/mono.rs` is the Monochrome DNG page's core (`MonoFile`: read, unpack, mix with `color::mono_mix_plane_into`, write with `dng::write::write_to_vec`), deliberately separate from `Developed` so it holds only two planes. `wasm.rs` exposes it as `MonoSession`.
+- `web/` is the whole site, served as-is: `index.html`, `style.css`, `app.js` (UI, canvas rendering, trace), `corrupt-worker.js` (runs each damaged copy of the file in a separate worker so a panic/hang can't take the page down). `web/mono/` is the Monochrome DNG page (`index.html`, `mono.js`, `mono.css` on top of `../style.css`), sharing `web/pkg`.
 - **`web/pkg/` (the compiled wasm + JS glue) is committed.** CI does not build Rust. After any change to `demo-core`, run `./build.sh` and commit the updated `web/pkg`, or the deployed site will not change.
 - Deployment: every push to `main` publishes `web/` to GitHub Pages (`.github/workflows/pages.yml`, separate upload and deploy jobs on purpose).
 

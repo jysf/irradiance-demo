@@ -23,18 +23,6 @@ It also has:
   library call are exactly what irradiance produced.
 - **What it cost.** Per-step timings, the buffers the page allocated, the
   network requests made while developing (zero), and a SHA-256 of the output.
-- **Make it monochrome, keep it RAW.** On a colour (Bayer) file, mix the
-  channels into one with plain luminance or one of irradiance's five filter
-  presets (Yellow, Green, Orange, Red, Ortho), preview it, and download the
-  result as a **monochrome DNG**: one linear 16-bit plane (`LinearRaw`, one
-  sample), like a file from a monochrome camera, that raw editors open as a
-  RAW. Uses `color::mono_mix_plane_into` and the `write` feature's
-  `dng::write::write_to_vec`. Gain maps, the bad-pixel fix and lateral
-  chromatic aberration correction are already in the samples. When the file
-  has a lens-distortion warp (Leica Q2, Q3, SL3), an **Include lens
-  correction** toggle (on by default) writes it into the DNG as a single-plane
-  `WarpRectilinear` in `OpcodeList3`, for the raw editor to apply; the
-  page's preview is uncorrected.
 - **Try to break it.** Damages the file 30 ways (truncation, bit flips,
   lying tag counts, offsets past the end, scrambled IFD entries) and runs
   every copy through the full pipeline in a separate worker. Each one either
@@ -42,15 +30,44 @@ It also has:
 
 Nothing is uploaded: the file is read and developed inside the browser tab.
 
+## Monochrome DNG (`/mono/`)
+
+**https://jysf.github.io/irradiance-demo/mono/**
+
+A second page, for black-and-white, infrared and astro photographers: open a
+colour (Bayer) DNG, pick plain luminance, one of irradiance's five frozen
+filter presets (Yellow, Green, Orange, Red, Ortho) or a custom R/G/B mix,
+compare against the camera's embedded colour preview, and download a
+**monochrome DNG**: one linear 16-bit plane (`LinearRaw`, one sample), like a
+file from a monochrome camera, that raw editors open as a RAW.
+
+- `color::mono_mix_plane_into` builds the plane at sensor geometry: levels,
+  gain maps, the bad-pixel fix, lateral chromatic aberration correction,
+  demosaic and the colour matrix are the library's. The `write` feature's
+  `dng::write::write_to_vec` writes it (black 0, white 65535).
+- Active area, default crop, orientation, make, model and date carry over;
+  `UniqueCameraModel` gets a "monochrome mix" suffix so no reader applies the
+  colour camera's profile.
+- When the file has a lens-distortion warp (Leica Q2, Q3, SL3), an **Include
+  lens correction** toggle (on by default) writes it as a single-plane
+  `WarpRectilinear` in `OpcodeList3` for the raw editor to apply. The preview
+  is uncorrected.
+- It only reads, unpacks and mixes (`demo-core/src/mono.rs`): two 16-bit
+  planes, about 4 bytes per photosite, so a 60 MP Leica Q3 opens in a few
+  seconds in about 230 MB. The Anatomy page keeps every stage and needs
+  several times that.
+
 ## Layout
 
 ```
 demo-core/        Rust crate: the pipeline, previews, pixel trace (native + wasm32)
-  src/lib.rs      everything the page calls, as plain Rust
+  src/lib.rs      everything the Anatomy page calls, as plain Rust
+  src/mono.rs     the Monochrome DNG page: read, unpack, mix, write
   src/wasm.rs     wasm-bindgen wrapper (compiled only for wasm32)
   src/bin/hash.rs native twin: prints the same SHA-256 the page shows
 web/              the static site
-  index.html, style.css, app.js, corrupt-worker.js
+  index.html, style.css, app.js, corrupt-worker.js   Anatomy of a RAW
+  mono/           the Monochrome DNG page (index.html, mono.js, mono.css)
   pkg/            built WebAssembly (committed, so the site is plain static files)
   sample/         the default DNG
 build.sh          rebuilds web/pkg
@@ -101,10 +118,12 @@ recovered matrix come from irradiance's stage primitives, which apply gain
 maps only, so the page runs those two on the sensor without those lists. The
 developed stages and the monochrome mix use the full file.
 
-`--mono-dng DIR` writes the monochrome DNG for every mix into `DIR` and prints
-each file's SHA-256, so the page's download can be checked natively (for
-example with Adobe's `dng_validate`). It writes the lens warp as the page's
-default does; add `--no-lens-warp` to leave it out.
+`--mono-dng DIR` runs the Monochrome DNG page's path, writes the DNG for every
+preset into `DIR` and prints each file's SHA-256, so the page's download can
+be checked natively (for example with Adobe's `dng_validate`). It writes the
+lens warp as the page's default does; add `--no-lens-warp` to leave it out.
+`just test` also checks the sample's Red-mix DNG against a reference hash
+(`c5e1645f…`); the browser writes the same bytes.
 
 ## Limits
 

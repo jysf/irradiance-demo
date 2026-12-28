@@ -1,6 +1,6 @@
 // Anatomy of a RAW: page logic. All decoding happens in WebAssembly
 // (pkg/, built from demo-core with wasm-pack). This file only draws.
-import init, { Session, mono_mixes_json } from "./pkg/irradiance_demo_core.js";
+import init, { Session } from "./pkg/irradiance_demo_core.js";
 
 const LOUPE_W = 96;
 const LOUPE_H = 60;
@@ -30,8 +30,6 @@ const state = {
   info: null,
   stage: 0,
   brightenPlate: false,
-  mix: 0,
-  mixes: [],
   previews: new Map(),
   loupe: [0, 0],       // centre, output-frame px
   bytes: null,         // the clean original file, kept for the stress test
@@ -535,107 +533,10 @@ async function develop(bytes, meta) {
   if (!stageAllowed(state.stage)) state.stage = 0;
   showStage(state.stage);
   renderPerf();
-  buildMono();
   $("breakbtn").disabled = false;
   if (!meta.isCorrupt && !meta.keepStress) resetStress();
   status("");
   return true;
-}
-
-// ---------- monochrome mix + DNG export ----------
-
-const MIX_NOTE = {
-  Luminance: "Plain luminance (Rec. 709 weights): what the eye calls brightness.",
-  Yellow: "Like a yellow filter: blue skies go a little darker, clouds stand out.",
-  Green: "Like a green filter: foliage lightens, reds go dark.",
-  Orange: "Like an orange filter: no blue at all, skin smooths, skies deepen.",
-  Red: "Like a red filter: dramatic skies, red things turn light.",
-  Ortho: "Like orthochromatic film: blind to red, so reds go dark and blues light.",
-};
-
-function buildMono() {
-  const s = state.session;
-  const sec = $("monosec");
-  if (!s || !s.is_bayer()) { sec.hidden = true; return; }
-  sec.hidden = false;
-  if (!state.mixes.length) state.mixes = JSON.parse(mono_mixes_json());
-  const box = $("mixes");
-  box.replaceChildren(...state.mixes.map((name, i) => {
-    const b = document.createElement("button");
-    b.type = "button";
-    b.className = "mix";
-    b.setAttribute("role", "radio");
-    b.textContent = name;
-    b.addEventListener("click", () => { state.mix = i; renderMono(); });
-    return b;
-  }));
-  // The file's lens-distortion warp, when it has one, can travel with the
-  // DNG as an opcode for the raw editor to apply; the preview is unwarped.
-  const warp = state.info.mono_warp;
-  $("warpbox").hidden = !warp;
-  updateWarpNote();
-  $("monodlnote").textContent = "";
-  renderMono();
-}
-
-function updateWarpNote() {
-  const warp = state.info && state.info.mono_warp;
-  const on = $("warptoggle").checked;
-  $("monowarn").hidden = !warp;
-  $("monowarn").textContent = !warp ? ""
-    : on ? "This lens has a distortion correction. It is written into the DNG for your raw editor to apply; the preview here is uncorrected. Chromatic aberration is already corrected in the mix."
-      : "Lens correction off: the DNG keeps the lens's native distortion (chromatic aberration is still corrected in the mix).";
-}
-
-function renderMono() {
-  const s = state.session;
-  const name = state.mixes[state.mix];
-  [...$("mixes").children].forEach((b, i) => b.setAttribute("aria-checked", String(i === state.mix)));
-  $("mixnote").textContent = MIX_NOTE[name] || "";
-  let data;
-  try {
-    data = s.mono_preview(state.mix, PREVIEW_MAX);
-  } catch (e) {
-    $("monodlnote").textContent = `Could not mix: ${e && e.message ? e.message : e}`;
-    return;
-  }
-  const w = s.preview_width(PREVIEW_MAX);
-  const h = s.preview_height(PREVIEW_MAX);
-  const c = $("monocanvas");
-  c.width = w;
-  c.height = h;
-  c.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(data.buffer, data.byteOffset, data.byteLength), w, h), 0, 0);
-  $("monotag").textContent = `${name} mix · sRGB preview`;
-}
-
-async function downloadMono() {
-  const s = state.session;
-  if (!s) return;
-  const name = state.mixes[state.mix];
-  const btn = $("monodl");
-  btn.disabled = true;
-  $("monodlnote").textContent = "Writing…";
-  await nextFrame();
-  try {
-    const t0 = performance.now();
-    const lensWarp = state.info.mono_warp && $("warptoggle").checked;
-    const bytes = s.mono_dng(state.mix, lensWarp);
-    const ms = performance.now() - t0;
-    const base = (state.cleanMeta ? state.cleanMeta.name : state.fileName).replace(/\.dng$/i, "");
-    const url = URL.createObjectURL(new Blob([bytes], { type: "image/x-adobe-dng" }));
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `${base}-mono-${name.toLowerCase()}.dng`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 10000);
-    $("monodlnote").textContent = `${mb(bytes.length)} written in ${Math.round(ms)} ms, in your browser.`;
-  } catch (e) {
-    $("monodlnote").textContent = `Could not write the DNG: ${e && e.message ? e.message : e}`;
-  } finally {
-    btn.disabled = false;
-  }
 }
 
 async function boot() {
@@ -654,8 +555,6 @@ async function boot() {
     $("wasmsize").textContent = kb(entry.decodedBodySize);
   }
   wireInteractions();
-  $("monodl").addEventListener("click", downloadMono);
-  $("warptoggle").addEventListener("change", updateWarpNote);
   status("Fetching the sample DNG…");
   try {
     const res = await fetch(SAMPLE.url);

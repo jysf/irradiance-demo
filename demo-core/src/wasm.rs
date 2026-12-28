@@ -1,6 +1,7 @@
 //! Browser bindings. Thin: every method forwards to `Developed`.
 
-use crate::{mono_mixes_json as mono_mixes_json_core, try_develop as try_develop_core, Developed};
+use crate::mono::{self, MonoFile};
+use crate::{try_develop as try_develop_core, Developed};
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
@@ -66,27 +67,75 @@ impl Session {
     pub fn trace_json(&self, x: u32, y: u32) -> String {
         self.inner.trace_json(x, y)
     }
-
-    /// RGBA8, `preview_width x preview_height`: monochrome mix `mix`, sRGB-encoded.
-    pub fn mono_preview(&mut self, mix: u32, max_w: u32) -> Result<Vec<u8>, JsError> {
-        self.inner.mono_preview(mix, max_w).map_err(|e| JsError::new(&e))
-    }
-
-    /// The bytes of a monochrome DNG of mix `mix`; `lens_warp` writes the
-    /// file's lens-distortion warp as OpcodeList3 for the reader to apply.
-    pub fn mono_dng(&mut self, mix: u32, lens_warp: bool) -> Result<Vec<u8>, JsError> {
-        self.inner.mono_dng(mix, lens_warp).map_err(|e| JsError::new(&e))
-    }
-}
-
-/// JSON list of the monochrome mix names, in index order.
-#[wasm_bindgen]
-pub fn mono_mixes_json() -> String {
-    mono_mixes_json_core()
 }
 
 /// Run the pipeline on (possibly corrupted) bytes; returns a JSON outcome.
 #[wasm_bindgen]
 pub fn try_develop(bytes: &[u8]) -> String {
     try_develop_core(bytes)
+}
+
+/// The monochrome page's file: read and unpacked once, mixed on demand.
+#[wasm_bindgen]
+pub struct MonoSession {
+    inner: MonoFile,
+}
+
+#[wasm_bindgen]
+impl MonoSession {
+    /// Open a colour DNG. Throws on a monochrome file or the library's error.
+    #[wasm_bindgen(constructor)]
+    pub fn new(bytes: &[u8]) -> Result<MonoSession, JsError> {
+        let clock = || now();
+        MonoFile::open(bytes, &clock).map(|inner| MonoSession { inner }).map_err(|e| JsError::new(&e))
+    }
+
+    pub fn info_json(&self) -> String {
+        self.inner.info_json()
+    }
+
+    /// Mix with preset `i`; returns the milliseconds the mix took (0 if reused).
+    pub fn mix_preset(&mut self, i: u32) -> Result<f64, JsError> {
+        let w = mono::preset_weights(i).ok_or_else(|| JsError::new("no such preset"))?;
+        let name = mono::preset_name(i).unwrap_or("preset");
+        let clock = || now();
+        self.inner.set_mix(w, name, &clock).map_err(|e| JsError::new(&e))
+    }
+
+    /// Mix with custom parts `r`, `g`, `b` (normalised to sum to one).
+    pub fn mix_custom(&mut self, r: u32, g: u32, b: u32) -> Result<f64, JsError> {
+        let w = mono::custom_weights(r, g, b).map_err(|e| JsError::new(&e))?;
+        let label = format!("Custom R{r} G{g} B{b}");
+        let clock = || now();
+        self.inner.set_mix(w, &label, &clock).map_err(|e| JsError::new(&e))
+    }
+
+    pub fn preview_width(&self, max_w: u32) -> u32 {
+        self.inner.preview_dims(max_w).0
+    }
+
+    pub fn preview_height(&self, max_w: u32) -> u32 {
+        self.inner.preview_dims(max_w).1
+    }
+
+    /// RGBA8, `preview_width x preview_height`, of the current mix.
+    pub fn preview(&self, max_w: u32) -> Result<Vec<u8>, JsError> {
+        self.inner.preview(max_w).map_err(|e| JsError::new(&e))
+    }
+
+    /// The embedded colour JPEG preview, or an empty array when there is none.
+    pub fn colour_jpeg(&self) -> Vec<u8> {
+        self.inner.colour_jpeg().map(<[u8]>::to_vec).unwrap_or_default()
+    }
+
+    /// The bytes of a monochrome DNG of the current mix.
+    pub fn dng(&self, lens_warp: bool) -> Result<Vec<u8>, JsError> {
+        self.inner.dng(lens_warp).map_err(|e| JsError::new(&e))
+    }
+}
+
+/// JSON list of the presets with their weights.
+#[wasm_bindgen]
+pub fn mono_presets_json() -> String {
+    mono::presets_json()
 }
