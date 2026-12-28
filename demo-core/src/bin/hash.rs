@@ -7,7 +7,9 @@
 //! matrix against the library's own output on random pixels.
 //!
 //! `--mono-dng DIR` writes the page's monochrome DNG for every mix into DIR
-//! and prints each file's SHA-256 (Bayer files only).
+//! and prints each file's SHA-256 (Bayer files only). The lens warp, when the
+//! file has one, is written as the page's default does; add `--no-lens-warp`
+//! to leave it out.
 
 use irradiance_demo_core::{hash_bytes, mono_mix_count, mono_mix_name, Developed};
 use std::time::Instant;
@@ -16,10 +18,11 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mono_dir = args.iter().position(|a| a == "--mono-dng").and_then(|i| args.get(i + 1)).cloned();
     let Some(path) = args.iter().find(|a| !a.starts_with("--") && Some(*a) != mono_dir.as_ref()) else {
-        eprintln!("usage: hash <file.dng> [--verify] [--mono-dng DIR]");
+        eprintln!("usage: hash <file.dng> [--verify] [--mono-dng DIR [--no-lens-warp]]");
         std::process::exit(2);
     };
     let verify = args.iter().any(|a| a == "--verify");
+    let lens_warp = !args.iter().any(|a| a == "--no-lens-warp");
     let bytes = std::fs::read(path).unwrap_or_else(|e| {
         eprintln!("cannot read {path}: {e}");
         std::process::exit(1);
@@ -59,7 +62,7 @@ fn main() {
     if let Some(dir) = mono_dir {
         for mix in 0..mono_mix_count() {
             let name = mono_mix_name(mix).unwrap_or("mix");
-            let dng = d.mono_dng(mix).unwrap_or_else(|e| {
+            let dng = d.mono_dng(mix, lens_warp).unwrap_or_else(|e| {
                 eprintln!("{path}: monochrome DNG ({name}): {e}");
                 std::process::exit(1);
             });

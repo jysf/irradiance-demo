@@ -569,13 +569,22 @@ function buildMono() {
     b.addEventListener("click", () => { state.mix = i; renderMono(); });
     return b;
   }));
-  const warp = state.info.opcode_lists[2];
-  $("monowarn").hidden = !warp;
-  $("monowarn").textContent = warp
-    ? "This file carries lens corrections (OpcodeList3). The gain maps are already in the mix, but the lens warp is not written into the monochrome DNG."
-    : "";
+  // The file's lens-distortion warp, when it has one, can travel with the
+  // DNG as an opcode for the raw editor to apply; the preview is unwarped.
+  const warp = state.info.mono_warp;
+  $("warpbox").hidden = !warp;
+  updateWarpNote();
   $("monodlnote").textContent = "";
   renderMono();
+}
+
+function updateWarpNote() {
+  const warp = state.info && state.info.mono_warp;
+  const on = $("warptoggle").checked;
+  $("monowarn").hidden = !warp;
+  $("monowarn").textContent = !warp ? ""
+    : on ? "This lens has a distortion correction. It is written into the DNG for your raw editor to apply; the preview here is uncorrected. Chromatic aberration is already corrected in the mix."
+      : "Lens correction off: the DNG keeps the lens's native distortion (chromatic aberration is still corrected in the mix).";
 }
 
 function renderMono() {
@@ -609,7 +618,8 @@ async function downloadMono() {
   await nextFrame();
   try {
     const t0 = performance.now();
-    const bytes = s.mono_dng(state.mix);
+    const lensWarp = state.info.mono_warp && $("warptoggle").checked;
+    const bytes = s.mono_dng(state.mix, lensWarp);
     const ms = performance.now() - t0;
     const base = (state.cleanMeta ? state.cleanMeta.name : state.fileName).replace(/\.dng$/i, "");
     const url = URL.createObjectURL(new Blob([bytes], { type: "image/x-adobe-dng" }));
@@ -645,6 +655,7 @@ async function boot() {
   }
   wireInteractions();
   $("monodl").addEventListener("click", downloadMono);
+  $("warptoggle").addEventListener("change", updateWarpNote);
   status("Fetching the sample DNG…");
   try {
     const res = await fetch(SAMPLE.url);

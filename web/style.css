@@ -206,3 +206,5 @@ pre {
 @media (max-width: 860px) { .mono { grid-template-columns: minmax(0, 1fr); } }
 .mono-side .cap { font-size: .72rem; }
 .mono-warn { color: var(--muted); }
+.mono-toggle { display: flex; gap: .5rem; align-items: baseline; font-size: .9rem; cursor: pointer; }
+.mono-toggle input { accent-color: var(--accent); }

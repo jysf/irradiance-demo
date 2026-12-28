@@ -32,12 +32,14 @@ export class Session {
         return ret !== 0;
     }
     /**
-     * The bytes of a monochrome DNG of mix `mix`.
+     * The bytes of a monochrome DNG of mix `mix`; `lens_warp` writes the
+     * file's lens-distortion warp as OpcodeList3 for the reader to apply.
      * @param {number} mix
+     * @param {boolean} lens_warp
      * @returns {Uint8Array}
      */
-    mono_dng(mix) {
-        const ret = wasm.session_mono_dng(this.__wbg_ptr, mix);
+    mono_dng(mix, lens_warp) {
+        const ret = wasm.session_mono_dng(this.__wbg_ptr, mix, lens_warp);
         if (ret[3]) {
             throw takeFromExternrefTable0(ret[2]);
         }

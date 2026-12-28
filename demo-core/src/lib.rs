@@ -209,6 +209,48 @@ fn dng_ascii(s: &str) -> Option<String> {
     }
 }
 
+/// DNG `WarpRectilinear` opcode ID (DNG 1.7.1, chapter 7).
+const OPCODE_WARP_RECTILINEAR: u32 = 1;
+/// DNG 1.3.0.0, the version that introduced `WarpRectilinear`.
+const DNG_1_3: u32 = 0x0103_0000;
+
+/// Flags of the first `WarpRectilinear` in an opcode list (big-endian, as DNG
+/// stores every opcode list), or `None` when the list holds none or does not
+/// parse.
+fn first_warp_flags(list: &[u8]) -> Option<u32> {
+    let be = |o: usize| list.get(o..o + 4).map(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]));
+    let count = be(0)?;
+    let mut at = 4usize;
+    for _ in 0..count {
+        let (id, flags, size) = (be(at)?, be(at + 8)?, be(at + 12)?);
+        if id == OPCODE_WARP_RECTILINEAR {
+            return Some(flags);
+        }
+        at = at.checked_add(16)?.checked_add(size as usize)?;
+    }
+    None
+}
+
+/// An OpcodeList3 holding one single-plane `WarpRectilinear` (N = 1): the warp
+/// the consumer of a sensor-geometry plane still has to apply
+/// (`opcode::sensor_geometry_warp(..).consumer()`, green's set after the
+/// library resampled red and blue onto green). Big-endian throughout.
+fn warp_opcode_list(w: &irradiance::opcode::WarpRect, flags: u32) -> Vec<u8> {
+    let mut params = Vec::with_capacity(68);
+    params.extend_from_slice(&1u32.to_be_bytes());
+    for k in w.kr.iter().chain(w.kt.iter()).chain([w.cx, w.cy].iter()) {
+        params.extend_from_slice(&k.to_be_bytes());
+    }
+    let mut list = Vec::with_capacity(20 + params.len());
+    list.extend_from_slice(&1u32.to_be_bytes());
+    list.extend_from_slice(&OPCODE_WARP_RECTILINEAR.to_be_bytes());
+    list.extend_from_slice(&DNG_1_3.to_be_bytes());
+    list.extend_from_slice(&flags.to_be_bytes());
+    list.extend_from_slice(&(params.len() as u32).to_be_bytes());
+    list.extend_from_slice(&params);
+    list
+}
+
 /// TIFF `DateTime` form `YYYY:MM:DD HH:MM:SS`, checked for shape only.
 fn tiff_date_time(s: &str) -> Option<&str> {
     let b = s.as_bytes();
@@ -293,6 +335,23 @@ fn info_from(c: &Container, bytes: &[u8], s: &Sensor) -> Info {
     }
 }
 
+/// The sensor the DISPLAY-ONLY stage primitives see (`demosaic_into` for the
+/// stage-3 view, `to_srgb_linear_into` for the matrix probe): the file's
+/// sensor without OpcodeList1 and OpcodeList3. Those primitives apply gain
+/// maps only, so they refuse a mandatory `FixBadPixelsConstant` or
+/// `WarpRectilinear` (Leica Q2, Q3, SL3) that the full colour develop applies.
+/// The developed stages 4 and 5 and the monochrome mix always use the real
+/// sensor; the trace already says stage 3 is approximate on files with
+/// opcode lists.
+fn display_sensor(s: &Sensor) -> Sensor {
+    let mut shown = s.clone();
+    shown.opcode_list_1 = None;
+    shown.opcode_list_3 = None;
+    shown.opcode_lists[0] = false;
+    shown.opcode_lists[2] = false;
+    shown
+}
+
 /// Recover the 3x3 matrix `to_srgb_linear_into` applies, by finite differences
 /// on four probe pixels. The base pixel is the camera's own neutral
 /// (`AsShotNeutral`), which maps to grey, so no output clamps at 0 or 65535.
@@ -356,13 +415,14 @@ impl Developed {
         let (cam, lin, channels, matrix) = if bayer {
             // Demosaic on its own is only for display and the trace; the colour
             // develop below does its own (fused, byte-identical) demosaic.
+            let shown = display_sensor(&s);
             let mut cam = vec![0u16; npx * 3];
-            irradiance::demosaic::demosaic_into(&s, &raw, &mut cam).map_err(err)?;
+            irradiance::demosaic::demosaic_into(&shown, &raw, &mut cam).map_err(err)?;
             lap("demosaic", &mut t, &mut timings);
             let mut lin = vec![0u16; onpx * 3];
             irradiance::color::develop_color_into(&s, &raw, &mut lin).map_err(err)?;
             lap("colour", &mut t, &mut timings);
-            let matrix = probe_matrix(&s, info.as_shot_neutral)?;
+            let matrix = probe_matrix(&shown, info.as_shot_neutral)?;
             t = now(); // the probe is demo bookkeeping, not pipeline time
             (Some(cam), lin, 3, matrix)
         } else {
@@ -606,7 +666,7 @@ impl Developed {
                 "\"as_shot_neutral\":{},\"illuminant_1\":{},\"illuminant_2\":{},\"forward_matrix\":{},",
                 "\"compression\":{},\"raw_w\":{},\"raw_h\":{},\"out_w\":{},\"out_h\":{},\"crop_x\":{},",
                 "\"crop_y\":{},\"orientation\":{},\"matrix\":{},\"timings\":[{}],\"buffers\":[{}],",
-                "\"sha256\":\"{}\",\"channels\":{},\"opcode_lists\":[{},{},{}]}}"
+                "\"sha256\":\"{}\",\"channels\":{},\"opcode_lists\":[{},{},{}],\"mono_warp\":{}}}"
             ),
             json_str(&i.make),
             json_str(&i.model),
@@ -633,7 +693,8 @@ impl Developed {
             self.channels,
             i.opcode_lists[0],
             i.opcode_lists[1],
-            i.opcode_lists[2]
+            i.opcode_lists[2],
+            matches!(irradiance::opcode::sensor_geometry_warp(&self.sensor), Ok(Some(_)))
         )
     }
 
@@ -746,10 +807,14 @@ impl Developed {
     /// Write mix `mix` as a monochrome DNG with `dng::write::write_to_vec`:
     /// one linear 16-bit plane (`LinearRaw`, one sample), already levelled,
     /// so black is 0 and white 65535. The active area is kept, the default
-    /// crop and orientation carried over. Opcode lists are not: the gain maps
-    /// and bad-pixel fix are already in the samples, and a lens warp is left
-    /// out (the page says so when the source has one).
-    pub fn mono_dng(&mut self, mix: u32) -> Result<Vec<u8>, String> {
+    /// crop and orientation carried over. The gain maps, the bad-pixel fix and
+    /// any lateral chromatic aberration correction are already in the samples;
+    /// the lens-distortion warp that is left is written as OpcodeList3, one
+    /// single-plane `WarpRectilinear` with the source warp's flags, for the
+    /// reader to apply, unless `lens_warp` is false (the file is then written
+    /// without lens-distortion correction). Other OpcodeList3 opcodes are not
+    /// carried.
+    pub fn mono_dng(&mut self, mix: u32, lens_warp: bool) -> Result<Vec<u8>, String> {
         let name = mono_mix_name(mix).ok_or_else(|| format!("no monochrome mix {mix}"))?;
         let (w, h) = (self.sensor.width, self.sensor.height);
         let make = dng_ascii(&self.info.make);
@@ -768,10 +833,20 @@ impl Developed {
         };
         let active_area = self.sensor.active_area;
         let orientation = self.sensor.orientation.unwrap_or(1).clamp(1, 8) as u16;
+        let warp = if lens_warp { irradiance::opcode::sensor_geometry_warp(&self.sensor).map_err(err)? } else { None };
+        let warp_list = match warp {
+            Some(g) => {
+                let flags = self.sensor.opcode_list_3.as_deref().and_then(first_warp_flags).unwrap_or(0);
+                Some(warp_opcode_list(g.consumer(), flags))
+            }
+            None => None,
+        };
 
         let plane = self.mono_plane(mix)?;
         let mut o = WriteOptions::default();
-        o.framing = Framing::FullActiveArea;
+        // StandardCrop stores the whole active area, like FullActiveArea, and is
+        // the only framing that writes the caller's DefaultCrop.
+        o.framing = Framing::StandardCrop;
         o.active_area = active_area;
         o.default_crop = default_crop;
         o.orientation = orientation;
@@ -781,6 +856,7 @@ impl Developed {
         o.model = model.as_deref();
         o.software = Some(&software);
         o.date_time = tiff_date_time(&date_time);
+        o.opcode_list_3 = warp_list.as_deref();
         write_to_vec(plane, w, h, &o, MAX_PIXELS as usize).map_err(err)
     }
 }

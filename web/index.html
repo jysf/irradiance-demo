@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100,400;100,600;112,500;112,700&family=JetBrains+Mono:wght@400;600&display=swap">
-<link rel="stylesheet" href="style.css?v=5">
+<link rel="stylesheet" href="style.css?v=6">
 <link rel="modulepreload" href="pkg/irradiance_demo_core.js">
 </head>
 <body>
@@ -80,6 +80,10 @@
       <p>Mix the colour channels into one, the way a filter in front of black-and-white film would, then save the result as a <b>monochrome DNG</b>: one linear 16-bit plane, like a file from a monochrome camera. Raw editors open it as a RAW, with the full exposure and tone latitude still there.</p>
       <div class="mixes" id="mixes" role="radiogroup" aria-label="Monochrome mix"></div>
       <p id="mixnote"></p>
+      <label class="mono-toggle" id="warpbox" hidden>
+        <input type="checkbox" id="warptoggle" checked>
+        <span>Include lens correction <span class="cap">(OpcodeList3 · WarpRectilinear)</span></span>
+      </label>
       <div class="file-actions">
         <button type="button" class="btn primary" id="monodl">Download monochrome DNG</button>
         <span class="cap" id="monodlnote"></span>
@@ -141,6 +145,6 @@ dnglab convert -r ~/raws ~/dngs                            # a whole folder, rec
 
 <div class="drop" id="drop" hidden><div>Drop the DNG to develop it here</div></div>
 
-<script type="module" src="app.js?v=7"></script>
+<script type="module" src="app.js?v=8"></script>
 </body>
 </html>

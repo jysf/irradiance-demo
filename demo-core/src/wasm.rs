@@ -72,9 +72,10 @@ impl Session {
         self.inner.mono_preview(mix, max_w).map_err(|e| JsError::new(&e))
     }
 
-    /// The bytes of a monochrome DNG of mix `mix`.
-    pub fn mono_dng(&mut self, mix: u32) -> Result<Vec<u8>, JsError> {
-        self.inner.mono_dng(mix).map_err(|e| JsError::new(&e))
+    /// The bytes of a monochrome DNG of mix `mix`; `lens_warp` writes the
+    /// file's lens-distortion warp as OpcodeList3 for the reader to apply.
+    pub fn mono_dng(&mut self, mix: u32, lens_warp: bool) -> Result<Vec<u8>, JsError> {
+        self.inner.mono_dng(mix, lens_warp).map_err(|e| JsError::new(&e))
     }
 }
 
