@@ -89,7 +89,7 @@ pre {
 .plate-col { display: grid; gap: .4rem; min-width: 0; }
 .plate { background: var(--plate); border-radius: 6px; overflow: hidden; position: relative; cursor: crosshair; touch-action: pan-y; }
 .plate canvas { display: block; width: 100%; height: auto; }
-.plate .tag, .mono-view .tag {
+.plate .tag {
   position: absolute; left: .6rem; bottom: .6rem; font-family: var(--mono); font-size: .72rem;
   color: #e8ebef; background: rgba(0,0,0,.6); padding: .2rem .45rem; border-radius: 3px; pointer-events: none;
 }
@@ -190,21 +190,11 @@ pre {
   .key .n { font-size: .85rem; color: var(--fg); }
 }
 
-/* Monochrome mix + DNG export */
-.mono { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 1.25rem; align-items: start; margin-bottom: 1.25rem; }
-.mono-view { position: relative; background: var(--plate); border-radius: 6px; overflow: hidden; }
-.mono-view canvas { display: block; width: 100%; height: auto; }
-.mono-side { display: grid; gap: .8rem; min-width: 0; }
-.mono-side pre { margin: 0; font-family: var(--mono); font-size: .72rem; white-space: pre-wrap; color: var(--muted); }
-.mixes { display: flex; flex-wrap: wrap; gap: .4rem; }
-.mix {
-  font: inherit; font-size: .85rem; cursor: pointer; padding: .3rem .7rem; border-radius: 999px;
-  border: 1px solid var(--line); background: var(--panel); color: var(--fg);
+/* Link card to the Monochrome DNG page */
+.mono-card {
+  grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 1.25rem;
+  color: inherit; text-decoration: none;
 }
-.mix[aria-checked="true"] { background: var(--fg); color: var(--bg); border-color: var(--fg); }
-.mix:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-@media (max-width: 860px) { .mono { grid-template-columns: minmax(0, 1fr); } }
-.mono-side .cap { font-size: .72rem; }
-.mono-warn { color: var(--muted); }
-.mono-toggle { display: flex; gap: .5rem; align-items: baseline; font-size: .9rem; cursor: pointer; }
-.mono-toggle input { accent-color: var(--accent); }
+.mono-card:hover { border-color: var(--accent); }
+.mono-card h3 { margin-bottom: .25rem; }
+@media (max-width: 860px) { .mono-card { grid-template-columns: minmax(0, 1fr); } }

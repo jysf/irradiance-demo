@@ -1,0 +1,50 @@
+/* Monochrome DNG page. Builds on ../style.css (tokens, buttons, panels,
+   facts, drop overlay): one large preview plate, the controls beside it,
+   then three short panels. */
+.mono-main { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(280px, 1fr); gap: 1.25rem; align-items: start; }
+.mono-col { display: grid; gap: .5rem; min-width: 0; }
+.mono-plate { background: var(--plate); border-radius: 6px; overflow: hidden; position: relative; }
+.mono-plate canvas { display: block; width: 100%; height: auto; }
+.mono-plate .tag {
+  position: absolute; left: .6rem; bottom: .6rem; font-family: var(--mono); font-size: .72rem;
+  color: #e8ebef; background: rgba(0,0,0,.6); padding: .2rem .45rem; border-radius: 3px; pointer-events: none;
+}
+.mono-plate .plate-btn { user-select: none; -webkit-user-select: none; touch-action: none; }
+
+.mono-controls {
+  display: grid; gap: 1.1rem; background: var(--panel); border: 1px solid var(--line);
+  border-radius: 8px; padding: 1rem 1.1rem; min-width: 0;
+}
+.ctl { display: grid; gap: .5rem; min-width: 0; }
+.ctl h2 { margin: 0; font-size: 1.05rem; }
+.ctl h3 { font-size: .95rem; display: flex; gap: .5rem; align-items: baseline; }
+.note { margin: 0; font-size: .9rem; min-height: 2.6em; }
+
+.mixes { display: flex; flex-wrap: wrap; gap: .4rem; }
+.mix {
+  font: inherit; font-size: .85rem; cursor: pointer; padding: .3rem .7rem; border-radius: 999px;
+  border: 1px solid var(--line); background: var(--panel); color: var(--fg);
+}
+.mix[aria-checked="true"] { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+.mix:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.sliders { display: grid; gap: .3rem; }
+.slider { display: grid; grid-template-columns: 1.2rem minmax(0, 1fr) 3.2rem; gap: .5rem; align-items: center; font-family: var(--mono); font-size: .8rem; }
+.slider output { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+.slider input { width: 100%; }
+.slider.r input { accent-color: var(--r); }
+.slider.g input { accent-color: var(--g); }
+.slider.b input { accent-color: var(--b); }
+
+.mono-toggle { display: flex; gap: .5rem; align-items: baseline; font-size: .9rem; cursor: pointer; }
+.mono-toggle input { accent-color: var(--accent); }
+
+.btn.big { width: 100%; padding: .7rem 1rem; font-size: .95rem; }
+
+.mono-panels { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.plain { margin: 0; padding-left: 1.1rem; display: grid; gap: .35rem; font-size: .9rem; }
+.code { margin: 0; font-family: var(--mono); font-size: .72rem; white-space: pre-wrap; color: var(--muted); }
+
+@media (max-width: 900px) {
+  .mono-main, .mono-panels { grid-template-columns: minmax(0, 1fr); }
+}

@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Monochrome DNG · irradiance</title>
+<meta name="description" content="Turn a colour DNG into a monochrome DNG in your browser: filter-style channel mixes, lens correction kept, still a RAW. Nothing is uploaded.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100,400;100,600;112,500;112,700&family=JetBrains+Mono:wght@400;600&display=swap">
+<link rel="stylesheet" href="../style.css?v=6">
+<link rel="stylesheet" href="mono.css?v=1">
+<link rel="modulepreload" href="../pkg/irradiance_demo_core.js">
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div class="titleblock">
+      <div class="eyebrow" id="eyebrow">irradiance · loading the decoder…</div>
+      <h1>Monochrome DNG</h1>
+      <p class="lede">Turn a colour RAW into a <b>monochrome RAW</b>. Pick a filter the way you would for black-and-white film, then save one linear 16-bit plane: a DNG like the ones a monochrome camera writes, which your raw editor still treats as a RAW, with all the exposure and tone latitude still there. Runs in your browser on <a href="https://crates.io/crates/irradiance">irradiance</a>; nothing is uploaded.</p>
+    </div>
+    <div class="filebox">
+      <div class="file">
+        <span class="file-name" id="filename">Loading sample…</span>
+        <span class="file-meta" id="filemeta"></span>
+      </div>
+      <label class="btn primary" for="fileinput">Open a colour DNG</label>
+      <input type="file" id="fileinput" accept=".dng,.DNG,image/x-adobe-dng" hidden>
+      <span class="hint">or drop one anywhere · it never leaves your computer</span>
+    </div>
+  </header>
+
+  <div class="status" id="status" role="status" aria-live="polite"></div>
+
+  <section class="mono-main">
+    <div class="mono-col">
+      <div class="mono-plate" id="plate">
+        <canvas id="view" aria-label="Monochrome preview"></canvas>
+        <canvas id="colour" aria-label="Embedded colour preview" hidden></canvas>
+        <span class="tag" id="viewtag"></span>
+        <button type="button" class="plate-btn" id="comparebtn" aria-pressed="false" hidden>Hold to compare · C</button>
+      </div>
+      <p class="cap" id="viewcap"></p>
+    </div>
+
+    <aside class="mono-controls">
+      <div class="ctl">
+        <h2>Filter</h2>
+        <div class="mixes" id="presets" role="radiogroup" aria-label="Filter"></div>
+        <p class="note" id="mixnote"></p>
+      </div>
+
+      <div class="ctl">
+        <h3>Channel mix <span class="cap" id="mixsum"></span></h3>
+        <div class="sliders">
+          <label class="slider r"><span>R</span><input type="range" id="wr" min="0" max="100" step="1"><output id="wrv"></output></label>
+          <label class="slider g"><span>G</span><input type="range" id="wg" min="0" max="100" step="1"><output id="wgv"></output></label>
+          <label class="slider b"><span>B</span><input type="range" id="wb" min="0" max="100" step="1"><output id="wbv"></output></label>
+        </div>
+        <p class="cap">Weights on linear sRGB, normalised to sum to one. Moving a slider makes a custom mix.</p>
+      </div>
+
+      <div class="ctl" id="lensctl" hidden>
+        <label class="mono-toggle">
+          <input type="checkbox" id="lens" checked>
+          <span>Include lens correction <span class="cap">(OpcodeList3 · WarpRectilinear)</span></span>
+        </label>
+        <p class="cap" id="lensnote"></p>
+      </div>
+
+      <div class="ctl">
+        <button type="button" class="btn primary big" id="download" disabled>Download monochrome DNG</button>
+        <p class="cap" id="dlnote"></p>
+      </div>
+
+      <dl class="facts" id="facts"></dl>
+    </aside>
+  </section>
+
+  <section class="panels mono-panels">
+    <article class="panel">
+      <header class="panel-head"><h3>What you get</h3></header>
+      <ul class="plain">
+        <li>A DNG with one linear 16-bit sample per pixel (<code>PhotometricInterpretation</code> LinearRaw), like a Leica Monochrom or Pentax K-3 III Monochrome file.</li>
+        <li>Levels, gain maps, bad-pixel fixes, demosaic and colour matrix are applied first, and lateral chromatic aberration is corrected. Black is 0 and white is 65535.</li>
+        <li>Crop, orientation, make, model and date carry over. The lens's distortion correction travels with the file for your raw editor to apply.</li>
+        <li>The camera model gets a <i>monochrome mix</i> suffix, so no editor applies the colour camera's profile.</li>
+      </ul>
+    </article>
+    <article class="panel">
+      <header class="panel-head"><h3>How it's made</h3></header>
+      <pre class="code">let c = Container::parse(&amp;bytes)?;
+let s = c.sensor()?;
+plane::unpack_into(&amp;s, c.byte_order(), &amp;bytes, &amp;mut raw)?;
+color::mono_mix_plane_into(&amp;s, &amp;raw, &amp;weights, &amp;mut mono)?;
+dng::write::write_to_vec(&amp;mono, w, h, &amp;options, max_pixels)?</pre>
+      <p class="cap">Two planes of 16-bit samples, about 4 bytes per photosite, so a 60 MP file fits in a browser tab. irradiance never allocates for you; the page does, and refuses files over 100 MP.</p>
+    </article>
+    <article class="panel">
+      <header class="panel-head"><h3>Only have a NEF, CR2, ARW or RAF?</h3></header>
+      <p>Convert it to DNG first, keeping the mosaic (not &ldquo;linear&rdquo;): <a href="https://github.com/dnglab/dnglab">dnglab</a> <code>convert photo.NEF photo.dng</code>, or Adobe DNG Converter on its default settings.</p>
+      <p>Want to see what happens inside? <a href="../">Anatomy of a RAW</a> walks one file through every stage.</p>
+    </article>
+  </section>
+
+  <footer class="foot">
+    <p><b>irradiance</b> is MIT OR Apache-2.0, pure Rust, with no runtime dependencies and no <code>unsafe</code>. Sample photo: Nikon D300S, from <a href="https://raw.pixls.us/">raw.pixls.us</a> (CC0). The filters are approximations in the spirit of real ones, not measured filter responses.</p>
+  </footer>
+</div>
+
+<div class="drop" id="drop" hidden><div>Drop the DNG to make it monochrome</div></div>
+
+<script type="module" src="mono.js?v=1"></script>
+</body>
+</html>

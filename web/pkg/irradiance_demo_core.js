@@ -1,3 +1,130 @@
+/**
+ * The monochrome page's file: read and unpacked once, mixed on demand.
+ */
+export class MonoSession {
+    __destroy_into_raw() {
+        const ptr = this.__wbg_ptr;
+        this.__wbg_ptr = 0;
+        MonoSessionFinalization.unregister(this);
+        return ptr;
+    }
+    free() {
+        const ptr = this.__destroy_into_raw();
+        wasm.__wbg_monosession_free(ptr, 0);
+    }
+    /**
+     * The embedded colour JPEG preview, or an empty array when there is none.
+     * @returns {Uint8Array}
+     */
+    colour_jpeg() {
+        const ret = wasm.monosession_colour_jpeg(this.__wbg_ptr);
+        var v1 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+        return v1;
+    }
+    /**
+     * The bytes of a monochrome DNG of the current mix.
+     * @param {boolean} lens_warp
+     * @returns {Uint8Array}
+     */
+    dng(lens_warp) {
+        const ret = wasm.monosession_dng(this.__wbg_ptr, lens_warp);
+        if (ret[3]) {
+            throw takeFromExternrefTable0(ret[2]);
+        }
+        var v1 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+        return v1;
+    }
+    /**
+     * @returns {string}
+     */
+    info_json() {
+        let deferred1_0;
+        let deferred1_1;
+        try {
+            const ret = wasm.monosession_info_json(this.__wbg_ptr);
+            deferred1_0 = ret[0];
+            deferred1_1 = ret[1];
+            return getStringFromWasm0(ret[0], ret[1]);
+        } finally {
+            wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
+        }
+    }
+    /**
+     * Mix with custom parts `r`, `g`, `b` (normalised to sum to one).
+     * @param {number} r
+     * @param {number} g
+     * @param {number} b
+     * @returns {number}
+     */
+    mix_custom(r, g, b) {
+        const ret = wasm.monosession_mix_custom(this.__wbg_ptr, r, g, b);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return ret[0];
+    }
+    /**
+     * Mix with preset `i`; returns the milliseconds the mix took (0 if reused).
+     * @param {number} i
+     * @returns {number}
+     */
+    mix_preset(i) {
+        const ret = wasm.monosession_mix_preset(this.__wbg_ptr, i);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return ret[0];
+    }
+    /**
+     * Open a colour DNG. Throws on a monochrome file or the library's error.
+     * @param {Uint8Array | number[]} bytes
+     */
+    constructor(bytes) {
+        const ptr0 = passArray8ToWasm0(bytes, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.monosession_new(ptr0, len0);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        this.__wbg_ptr = ret[0];
+        MonoSessionFinalization.register(this, this.__wbg_ptr, this);
+        return this;
+    }
+    /**
+     * RGBA8, `preview_width x preview_height`, of the current mix.
+     * @param {number} max_w
+     * @returns {Uint8Array}
+     */
+    preview(max_w) {
+        const ret = wasm.monosession_preview(this.__wbg_ptr, max_w);
+        if (ret[3]) {
+            throw takeFromExternrefTable0(ret[2]);
+        }
+        var v1 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+        return v1;
+    }
+    /**
+     * @param {number} max_w
+     * @returns {number}
+     */
+    preview_height(max_w) {
+        const ret = wasm.monosession_preview_height(this.__wbg_ptr, max_w);
+        return ret >>> 0;
+    }
+    /**
+     * @param {number} max_w
+     * @returns {number}
+     */
+    preview_width(max_w) {
+        const ret = wasm.monosession_preview_width(this.__wbg_ptr, max_w);
+        return ret >>> 0;
+    }
+}
+if (Symbol.dispose) MonoSession.prototype[Symbol.dispose] = MonoSession.prototype.free;
+
 export class Session {
     __destroy_into_raw() {
         const ptr = this.__wbg_ptr;
@@ -30,37 +157,6 @@ export class Session {
     is_bayer() {
         const ret = wasm.session_is_bayer(this.__wbg_ptr);
         return ret !== 0;
-    }
-    /**
-     * The bytes of a monochrome DNG of mix `mix`; `lens_warp` writes the
-     * file's lens-distortion warp as OpcodeList3 for the reader to apply.
-     * @param {number} mix
-     * @param {boolean} lens_warp
-     * @returns {Uint8Array}
-     */
-    mono_dng(mix, lens_warp) {
-        const ret = wasm.session_mono_dng(this.__wbg_ptr, mix, lens_warp);
-        if (ret[3]) {
-            throw takeFromExternrefTable0(ret[2]);
-        }
-        var v1 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
-        wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
-        return v1;
-    }
-    /**
-     * RGBA8, `preview_width x preview_height`: monochrome mix `mix`, sRGB-encoded.
-     * @param {number} mix
-     * @param {number} max_w
-     * @returns {Uint8Array}
-     */
-    mono_preview(mix, max_w) {
-        const ret = wasm.session_mono_preview(this.__wbg_ptr, mix, max_w);
-        if (ret[3]) {
-            throw takeFromExternrefTable0(ret[2]);
-        }
-        var v1 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
-        wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
-        return v1;
     }
     /**
      * Develop a whole DNG file. Throws the library's error message on failure.
@@ -157,14 +253,14 @@ export class Session {
 if (Symbol.dispose) Session.prototype[Symbol.dispose] = Session.prototype.free;
 
 /**
- * JSON list of the monochrome mix names, in index order.
+ * JSON list of the presets with their weights.
  * @returns {string}
  */
-export function mono_mixes_json() {
+export function mono_presets_json() {
     let deferred1_0;
     let deferred1_1;
     try {
-        const ret = wasm.mono_mixes_json();
+        const ret = wasm.mono_presets_json();
         deferred1_0 = ret[0];
         deferred1_1 = ret[1];
         return getStringFromWasm0(ret[0], ret[1]);
@@ -247,6 +343,9 @@ function __wbg_get_imports() {
     };
 }
 
+const MonoSessionFinalization = (typeof FinalizationRegistry === 'undefined')
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry(ptr => wasm.__wbg_monosession_free(ptr, 1));
 const SessionFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_session_free(ptr, 1));

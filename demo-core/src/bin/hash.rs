@@ -11,7 +11,8 @@
 //! file has one, is written as the page's default does; add `--no-lens-warp`
 //! to leave it out.
 
-use irradiance_demo_core::{hash_bytes, mono_mix_count, mono_mix_name, Developed};
+use irradiance_demo_core::mono::{preset_count, preset_name, preset_weights, MonoFile};
+use irradiance_demo_core::{hash_bytes, Developed};
 use std::time::Instant;
 
 fn main() {
@@ -29,7 +30,7 @@ fn main() {
     });
     let t0 = Instant::now();
     let clock = || t0.elapsed().as_secs_f64() * 1000.0;
-    let mut d = match Developed::run(bytes, &clock) {
+    let d = match Developed::run(bytes, &clock) {
         Ok(d) => d,
         Err(e) => {
             eprintln!("{path}: {e}");
@@ -60,9 +61,22 @@ fn main() {
         }
     }
     if let Some(dir) = mono_dir {
-        for mix in 0..mono_mix_count() {
-            let name = mono_mix_name(mix).unwrap_or("mix");
-            let dng = d.mono_dng(mix, lens_warp).unwrap_or_else(|e| {
+        // The monochrome page's own, lighter path: read, unpack, mix, write.
+        let bytes = std::fs::read(path).unwrap_or_else(|e| {
+            eprintln!("cannot read {path}: {e}");
+            std::process::exit(1);
+        });
+        let mut m = MonoFile::open(&bytes, &clock).unwrap_or_else(|e| {
+            eprintln!("{path}: monochrome: {e}");
+            std::process::exit(1);
+        });
+        for i in 0..preset_count() {
+            let (Some(name), Some(w)) = (preset_name(i), preset_weights(i)) else { continue };
+            let ms = m.set_mix(w, name, &clock).unwrap_or_else(|e| {
+                eprintln!("{path}: mix {name}: {e}");
+                std::process::exit(1);
+            });
+            let dng = m.dng(lens_warp).unwrap_or_else(|e| {
                 eprintln!("{path}: monochrome DNG ({name}): {e}");
                 std::process::exit(1);
             });
@@ -71,7 +85,7 @@ fn main() {
                 eprintln!("cannot write {}: {e}", out.display());
                 std::process::exit(1);
             });
-            println!("mono    {name:<10} {}  {} bytes  {}", hash_bytes(&dng), dng.len(), out.display());
+            println!("mono    {name:<10} {}  {} bytes  mix {ms:.0} ms  {}", hash_bytes(&dng), dng.len(), out.display());
         }
     }
 }
