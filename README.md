@@ -116,8 +116,10 @@ output has already lost everything above 1.0. The clipped side is the same tone
 map with white point 1, which the library documents as a hard clip. `--verify`
 compares it with the default output on every pixel: on the sample 0.02% of
 samples differ, by at most 10 of 65535 encoded codes, from the plane's `f32`
-rounding. That plane comes before any lens warp, so on files that carry one the
-comparison's geometry differs slightly from the final output. The full-frame
+rounding. That plane comes before any lens warp, so on files that carry one all
+three views leave it out, and away from the centre the picture can sit more than
+100 pixels from the final output (measured on a Leica Q3 file); the page and the
+trace say so. The full-frame
 view maps averaged pixels to keep the sliders quick; the loupe, trace and hash
 use every pixel.
 
