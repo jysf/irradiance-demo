@@ -103,6 +103,29 @@ pre {
 .plate-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .loupe-box { position: absolute; border: 1.5px solid #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.65); pointer-events: none; }
 .crosshair { position: absolute; width: 9px; height: 9px; margin: -5px 0 0 -5px; border: 1.5px solid #fff; border-radius: 50%; box-shadow: 0 0 0 1px rgba(0,0,0,.7); pointer-events: none; display: none; }
+
+/* Tone curve step: hard clip against roll-off */
+.split { position: absolute; top: 0; bottom: 0; width: 24px; margin-left: -12px; cursor: ew-resize; touch-action: none; }
+.split::before { content: ""; position: absolute; left: 11px; top: 0; bottom: 0; width: 2px; background: #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.55); }
+.split::after {
+  content: "\2194"; position: absolute; left: 0; top: 50%; width: 24px; height: 24px; margin-top: -12px; border-radius: 50%;
+  background: #fff; color: #0b0c0e; display: grid; place-items: center; font-size: 14px; line-height: 1; box-shadow: 0 0 0 1px rgba(0,0,0,.55);
+}
+.split:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.plate .side-tag { bottom: auto; top: .6rem; }
+.plate .side-tag.right { left: auto; right: .6rem; }
+.tone { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1.1rem; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.seg button { font: inherit; font-size: .84rem; cursor: pointer; padding: .4rem .75rem; border: 0; border-left: 1px solid var(--line); background: var(--panel); color: var(--fg); }
+.seg button:first-child { border-left: 0; }
+.seg button[aria-pressed="true"] { background: var(--fg); color: var(--bg); }
+.seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.slide { display: flex; align-items: center; gap: .5rem; font-size: .84rem; }
+.slide input { width: 8.5rem; accent-color: var(--accent); }
+.slide output { font-family: var(--mono); font-size: .72rem; color: var(--muted); min-width: 7.2rem; font-variant-numeric: tabular-nums; }
+#whiteout { min-width: 3rem; }
+.loupe-pair { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: .4rem; }
+.hash .btn { justify-self: start; }
 .side { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; min-width: 0; }
 .side > *, .panel > * { min-width: 0; }
 .loupe { display: grid; gap: .4rem; }

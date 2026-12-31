@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100,400;100,600;112,500;112,700&family=JetBrains+Mono:wght@400;600&display=swap">
-<link rel="stylesheet" href="style.css?v=7">
+<link rel="stylesheet" href="style.css?v=8">
 <link rel="modulepreload" href="pkg/irradiance_demo_core.js">
 </head>
 <body>
@@ -43,16 +43,38 @@
         <canvas id="full" aria-label="Full frame of the current stage"></canvas>
         <div class="loupe-box" id="loupebox" aria-hidden="true"></div>
         <div class="crosshair" id="crosshair" aria-hidden="true"></div>
+        <div class="split" id="split" role="slider" tabindex="0" aria-label="Divider between hard clip and rolled off" aria-valuemin="0" aria-valuemax="100" hidden></div>
+        <span class="tag side-tag" id="cliptag" hidden>hard clip</span>
+        <span class="tag side-tag right" id="rolltag" hidden>rolled off</span>
         <span class="tag" id="fulltag"></span>
         <button type="button" class="plate-btn" id="brightbtn" aria-pressed="false" hidden>Brighten · B</button>
       </div>
       <p class="cap" id="platecap">Click to move the loupe. Hover to trace a pixel.</p>
+      <div class="tone" id="tone" hidden>
+        <div class="seg" id="toneview" role="group" aria-label="What the image shows">
+          <button type="button" data-view="clip">Hard clip</button>
+          <button type="button" data-view="split">Side by side</button>
+          <button type="button" data-view="roll">Rolled off</button>
+        </div>
+        <label class="slide"><span>Exposure</span>
+          <input type="range" id="exposure" min="-2" max="4" step="0.25" value="0"><output id="exposureout" for="exposure"></output></label>
+        <label class="slide"><span>White point</span>
+          <input type="range" id="white" min="0" step="1"><output id="whiteout" for="white"></output></label>
+        <button type="button" class="btn" id="tonereset">Reset</button>
+      </div>
+      <p class="cap" id="tonecap" hidden></p>
     </div>
     <div class="side">
       <div class="loupe">
-        <div class="loupe-frame">
-          <canvas id="zoom" width="96" height="60" aria-label="8x loupe"></canvas>
-          <div class="loupe-reticle" id="zoomreticle" aria-hidden="true"></div>
+        <div class="loupe-pair" id="loupepair">
+          <div class="loupe-frame">
+            <canvas id="zoom" width="96" height="60" aria-label="8x loupe"></canvas>
+            <div class="loupe-reticle" aria-hidden="true"></div>
+          </div>
+          <div class="loupe-frame" id="zoomrollframe" hidden>
+            <canvas id="zoomroll" width="96" height="60" aria-label="8x loupe, rolled off"></canvas>
+            <div class="loupe-reticle" aria-hidden="true"></div>
+          </div>
         </div>
         <span class="cap" id="zoomcap"></span>
       </div>
@@ -93,9 +115,15 @@
       <div class="bars" id="bars"></div>
       <dl class="facts" id="perf"></dl>
       <div class="hash">
-        <div class="cap">SHA-256 of the 16-bit sRGB output</div>
+        <div class="cap">SHA-256 of the 16-bit sRGB output (hard clip, exposure 1)</div>
         <code id="hash">…</code>
         <p class="cap">Run the same file natively and compare: <code>cargo run --release --bin hash -- your.dng</code>. The tone curve is a lookup table, so the bytes match on every platform.</p>
+      </div>
+      <div class="hash">
+        <div class="cap" id="tonehashlabel">SHA-256 of the tone-mapped output</div>
+        <code id="tonehash">not computed yet</code>
+        <button type="button" class="btn" id="tonehashbtn" disabled>Compute at these settings</button>
+        <p class="cap">Natively: <code id="tonehashcmd"></code></p>
       </div>
     </article>
 
@@ -129,6 +157,6 @@ dnglab convert -r ~/raws ~/dngs                            # a whole folder, rec
 
 <div class="drop" id="drop" hidden><div>Drop the DNG to develop it here</div></div>
 
-<script type="module" src="app.js?v=9"></script>
+<script type="module" src="app.js?v=10"></script>
 </body>
 </html>

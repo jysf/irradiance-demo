@@ -67,6 +67,25 @@ impl Session {
     pub fn trace_json(&self, x: u32, y: u32) -> String {
         self.inner.trace_json(x, y)
     }
+
+    /// RGBA8 preview through the library's tone map (`white_point` 1 = hard clip).
+    pub fn tone_preview(&mut self, max_w: u32, exposure: f64, white_point: f64) -> Result<Vec<u8>, JsError> {
+        self.inner.tone_preview(max_w, exposure, Some(white_point)).map_err(|e| JsError::new(&e))
+    }
+
+    /// RGBA8, `w x h`, full resolution, through the library's tone map.
+    pub fn tone_region(&self, x: u32, y: u32, w: u32, h: u32, exposure: f64, white_point: f64) -> Result<Vec<u8>, JsError> {
+        self.inner.tone_region(x, y, w, h, exposure, Some(white_point)).map_err(|e| JsError::new(&e))
+    }
+
+    pub fn tone_trace_json(&self, x: u32, y: u32, exposure: f64, white_point: f64) -> Result<String, JsError> {
+        self.inner.tone_trace_json(x, y, exposure, Some(white_point)).map_err(|e| JsError::new(&e))
+    }
+
+    /// SHA-256 of the full-resolution 16-bit tone-mapped output.
+    pub fn tone_mapped_sha256(&self, exposure: f64, white_point: f64) -> Result<String, JsError> {
+        self.inner.tone_mapped_sha256(exposure, Some(white_point)).map_err(|e| JsError::new(&e))
+    }
 }
 
 /// Run the pipeline on (possibly corrupted) bytes; returns a JSON outcome.

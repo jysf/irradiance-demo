@@ -74,9 +74,9 @@ dependencies = [
 
 [[package]]
 name = "irradiance"
-version = "0.3.1"
+version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7fb429dbce92750658e580c5fb417045254a231f1a68e3398f45d0b0dbc1653f"
+checksum = "a375e0b7790ffe99575dd722e234b3cdaad07c094f2b22c7377057d44db39d6e"
 
 [[package]]
 name = "irradiance-demo-core"

@@ -233,6 +233,90 @@ export class Session {
         return v1;
     }
     /**
+     * SHA-256 of the full-resolution 16-bit tone-mapped output.
+     * @param {number} exposure
+     * @param {number} white_point
+     * @returns {string}
+     */
+    tone_mapped_sha256(exposure, white_point) {
+        let deferred2_0;
+        let deferred2_1;
+        try {
+            const ret = wasm.session_tone_mapped_sha256(this.__wbg_ptr, exposure, white_point);
+            var ptr1 = ret[0];
+            var len1 = ret[1];
+            if (ret[3]) {
+                ptr1 = 0; len1 = 0;
+                throw takeFromExternrefTable0(ret[2]);
+            }
+            deferred2_0 = ptr1;
+            deferred2_1 = len1;
+            return getStringFromWasm0(ptr1, len1);
+        } finally {
+            wasm.__wbindgen_free(deferred2_0, deferred2_1, 1);
+        }
+    }
+    /**
+     * RGBA8 preview through the library's tone map (`white_point` 1 = hard clip).
+     * @param {number} max_w
+     * @param {number} exposure
+     * @param {number} white_point
+     * @returns {Uint8Array}
+     */
+    tone_preview(max_w, exposure, white_point) {
+        const ret = wasm.session_tone_preview(this.__wbg_ptr, max_w, exposure, white_point);
+        if (ret[3]) {
+            throw takeFromExternrefTable0(ret[2]);
+        }
+        var v1 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+        return v1;
+    }
+    /**
+     * RGBA8, `w x h`, full resolution, through the library's tone map.
+     * @param {number} x
+     * @param {number} y
+     * @param {number} w
+     * @param {number} h
+     * @param {number} exposure
+     * @param {number} white_point
+     * @returns {Uint8Array}
+     */
+    tone_region(x, y, w, h, exposure, white_point) {
+        const ret = wasm.session_tone_region(this.__wbg_ptr, x, y, w, h, exposure, white_point);
+        if (ret[3]) {
+            throw takeFromExternrefTable0(ret[2]);
+        }
+        var v1 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+        return v1;
+    }
+    /**
+     * @param {number} x
+     * @param {number} y
+     * @param {number} exposure
+     * @param {number} white_point
+     * @returns {string}
+     */
+    tone_trace_json(x, y, exposure, white_point) {
+        let deferred2_0;
+        let deferred2_1;
+        try {
+            const ret = wasm.session_tone_trace_json(this.__wbg_ptr, x, y, exposure, white_point);
+            var ptr1 = ret[0];
+            var len1 = ret[1];
+            if (ret[3]) {
+                ptr1 = 0; len1 = 0;
+                throw takeFromExternrefTable0(ret[2]);
+            }
+            deferred2_0 = ptr1;
+            deferred2_1 = len1;
+            return getStringFromWasm0(ptr1, len1);
+        } finally {
+            wasm.__wbindgen_free(deferred2_0, deferred2_1, 1);
+        }
+    }
+    /**
      * @param {number} x
      * @param {number} y
      * @returns {string}
