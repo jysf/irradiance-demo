@@ -24,6 +24,12 @@ const CH = ["R", "G", "B"];
 const CH_CLASS = ["r", "g", "b"];
 const CH_NAME = ["red", "green", "blue"];
 
+// White points offered by the slider: the exposed level that becomes white.
+// 1 is a hard clip; 4 is the library's default.
+const WHITES = [1, 1.5, 2, 3, 4, 6, 8, 11.2, 16];
+const CLIP_WHITE = 1; // CLIP_WHITE_POINT in demo-core
+const TONE_STAGE = 4;
+
 const $ = (id) => document.getElementById(id);
 const state = {
   session: null,
@@ -37,6 +43,8 @@ const state = {
   fileName: "",
   netDuring: 0,
   wasmBytes: null,
+  // Tone curve step: which path is shown, the sliders, and the drawn images.
+  tone: { view: "split", ev: 0, white: 4, split: 0.5, images: new Map(), error: null },
 };
 
 // ---------- stage copy ----------
@@ -119,14 +127,166 @@ function stages(info) {
       key: "Tone curve",
       title: "5 · The display curve",
       tag: "display-referred sRGB",
-      body: `<p>Screens expect gamma-encoded values, not linear light. The sRGB transfer curve lifts the shadows and midtones, and the picture finally looks like the scene.</p><p>The curve is a precomputed table, so the output is <b>bit-identical</b> on every platform. Compare the SHA-256 below with a native run.</p>`,
-      code: "tone::encode_srgb16_into(&linear, &mut srgb)?;",
+      tone: true,
+      body: `<p>Screens expect gamma-encoded values, not linear light. The sRGB transfer curve lifts the shadows and midtones, and the picture finally looks like the scene.</p><p>The curve is a precomputed table, so the output is <b>bit-identical</b> on every platform. Compare the SHA-256 below with a native run.</p>` +
+        `<p>${bayer ? "White balance and the matrix can push values <b>above 1.0</b>, brighter than white." : "Raising the exposure pushes values <b>above 1.0</b>, brighter than white."} The plain path cuts them off there, and detail in them is lost. The tone map (extended Reinhard, applied to each channel) bends them back under white instead. The price is darker midtones and paler bright colours. Raise the exposure to see where each path gives up.</p>` +
+        `<p>It cannot bring back what the sensor itself lost: a photosite that hit its white level holds no detail to roll off${bayer ? ", and such areas can turn pink" : ""}.</p>`,
+      code: toneCode(bayer),
       facts: [
         ["curve", "sRGB OETF (IEC 61966-2-1), table-driven"],
+        ["roll-off", `extended Reinhard, TONE_MAP_VERSION ${info.tone_map_version}`],
         ["result", `16-bit, ${fmtInt(out)} pixels × ${info.channels}`],
       ],
     },
   ];
+}
+
+// ---------- tone curve step: hard clip against roll-off ----------
+
+// The linear multiplier for the exposure slider. Rounded so the number shown is
+// exactly the number passed, and `hash --exposure` can be given the same one.
+function toneExposure() { return Number((2 ** state.tone.ev).toFixed(3)); }
+
+function toneCode(bayer) {
+  const e = toneExposure();
+  return [
+    "// hard clip (the default output)",
+    "tone::encode_srgb16_into(&linear, &mut srgb)?;",
+    "",
+    "// rolled off, from the unclamped plane",
+    bayer ? "color::srgb_linear_plane_rows_f32_into(&s, &raw, rows, &mut scene)?;" : "tone::to_linear_f32_into(&linear, &mut scene)?;",
+    `opts.exposure = ${e.toFixed(3)}; opts.white_point = Some(${state.tone.white.toFixed(1)});`,
+    "tone::tone_map_f32_into(&scene, &mut mapped, &opts)?;",
+    "tone::encode_srgb16_from_f32_into(&mapped, &mut srgb)?;",
+  ].join("\n");
+}
+
+// Plate image of one path. The untouched clip is the library's own output
+// buffer; everything else goes through the tone map.
+function toneImage(white, asOutput) {
+  if (asOutput) return getPreview(TONE_STAGE, false);
+  const key = `${toneExposure()}:${white}`;
+  const images = state.tone.images;
+  if (!images.has(key)) {
+    const s = state.session;
+    const data = s.tone_preview(PREVIEW_MAX, toneExposure(), white);
+    // Only the current pair is worth keeping; each image is several MB.
+    if (images.size >= 2) images.delete(images.keys().next().value);
+    images.set(key, new ImageData(new Uint8ClampedArray(data.buffer, data.byteOffset, data.byteLength), s.preview_width(PREVIEW_MAX), s.preview_height(PREVIEW_MAX)));
+  }
+  return images.get(key);
+}
+
+// With the exposure untouched, "Hard clip" is the plain output of this page.
+function isPlainOutput() { return state.tone.error || (state.tone.view === "clip" && state.tone.ev === 0); }
+
+function drawTonePlate() {
+  const t = state.tone;
+  let clip = null;
+  let roll = null;
+  try {
+    if (t.view !== "roll" || t.error) clip = toneImage(CLIP_WHITE, isPlainOutput());
+    if (t.view !== "clip" && !t.error) roll = toneImage(t.white, false);
+  } catch (e) {
+    // The unclamped plane refuses a few files the plain develop accepts.
+    t.error = e && e.message ? e.message : String(e);
+    clip = toneImage(CLIP_WHITE, true);
+    roll = null;
+  }
+  const img = clip || roll;
+  const c = $("full");
+  c.width = img.width;
+  c.height = img.height;
+  const ctx = c.getContext("2d");
+  ctx.putImageData(img, 0, 0);
+  if (clip && roll) {
+    const x = Math.round(t.split * img.width);
+    ctx.putImageData(roll, 0, 0, x, 0, img.width - x, img.height);
+  }
+}
+
+// Everything around the plate that depends on the tone settings.
+function syncToneControls() {
+  const t = state.tone;
+  const on = state.stage === TONE_STAGE;
+  const split = on && !t.error && t.view === "split";
+  $("tone").hidden = !on || Boolean(t.error);
+  $("split").hidden = $("cliptag").hidden = $("rolltag").hidden = !split;
+  $("zoomrollframe").hidden = !split;
+  $("split").style.left = t.split * 100 + "%";
+  $("split").setAttribute("aria-valuenow", String(Math.round(t.split * 100)));
+  [...$("toneview").children].forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.view === t.view)));
+  const e = toneExposure();
+  $("exposure").value = t.ev;
+  $("exposureout").textContent = `${t.ev > 0 ? "+" : ""}${t.ev} EV · × ${e}`;
+  $("white").max = WHITES.length - 1;
+  $("white").value = WHITES.indexOf(t.white);
+  $("whiteout").textContent = `× ${t.white}`;
+  $("tonehashlabel").textContent = `SHA-256 of the tone-mapped output (exposure ${e}, white point ${t.white})`;
+  $("tonehashcmd").textContent = `cargo run --release --bin hash -- your.dng --exposure ${e} --white-point ${t.white}`;
+  const cap = $("tonecap");
+  cap.hidden = !on || !(t.error || state.info.lens_warp);
+  cap.textContent = t.error
+    ? `No tone comparison for this file: ${t.error}`
+    : "This file has a lens correction. The comparison is made before it, so its geometry differs slightly from the final output.";
+}
+
+let toneTimer = null;
+function toneChanged() {
+  $("tonehash").textContent = "not computed yet";
+  syncToneControls();
+  // Coalesce slider events; setTimeout for the same reason as nextFrame().
+  if (toneTimer == null) toneTimer = setTimeout(() => { toneTimer = null; if (state.stage === TONE_STAGE) showStage(TONE_STAGE); }, 16);
+}
+
+function setSplit(f) {
+  state.tone.split = Math.max(0, Math.min(1, f));
+  syncToneControls();
+  drawTonePlate();
+}
+
+function wireTone() {
+  const t = state.tone;
+  $("toneview").addEventListener("click", (ev) => {
+    const b = ev.target.closest("button");
+    if (b) { t.view = b.dataset.view; if (state.session) showStage(state.stage); }
+  });
+  $("exposure").addEventListener("input", (ev) => { t.ev = Number(ev.target.value); toneChanged(); });
+  $("white").addEventListener("input", (ev) => { t.white = WHITES[Number(ev.target.value)]; toneChanged(); });
+  $("tonereset").addEventListener("click", () => {
+    t.ev = 0;
+    t.white = state.info.tone_white_default;
+    t.split = 0.5;
+    toneChanged();
+  });
+  const split = $("split");
+  split.addEventListener("pointerdown", (ev) => { split.setPointerCapture(ev.pointerId); });
+  split.addEventListener("pointermove", (ev) => {
+    if (!split.hasPointerCapture(ev.pointerId)) return;
+    const r = $("full").getBoundingClientRect();
+    setSplit((ev.clientX - r.left) / r.width);
+  });
+  split.addEventListener("click", (ev) => ev.stopPropagation()); // not a loupe move
+  split.addEventListener("keydown", (ev) => {
+    const d = { ArrowLeft: -0.02, ArrowRight: 0.02 }[ev.key];
+    if (!d) return;
+    ev.preventDefault();
+    ev.stopPropagation(); // the page's arrow keys change stage
+    setSplit(t.split + d);
+  });
+  $("tonehashbtn").addEventListener("click", async () => {
+    const btn = $("tonehashbtn");
+    btn.disabled = true;
+    $("tonehash").textContent = "computing…";
+    await nextFrame();
+    // Read session and settings after the wait, so label and hash always agree.
+    try {
+      $("tonehash").textContent = state.session.tone_mapped_sha256(toneExposure(), t.white);
+    } catch (e) {
+      $("tonehash").textContent = `not available for this file: ${e.message || e}`;
+    }
+    btn.disabled = false;
+  });
 }
 
 // ---------- rendering ----------
@@ -185,11 +345,16 @@ function showStage(i) {
   });
   const linearStage = i < 4;
   const brighten = linearStage && state.brightenPlate;
-  const img = getPreview(i, brighten);
-  const c = $("full");
-  c.width = img.width;
-  c.height = img.height;
-  c.getContext("2d").putImageData(img, 0, 0);
+  if (st.tone) {
+    drawTonePlate();
+  } else {
+    const img = getPreview(i, brighten);
+    const c = $("full");
+    c.width = img.width;
+    c.height = img.height;
+    c.getContext("2d").putImageData(img, 0, 0);
+  }
+  syncToneControls();
   $("fulltag").textContent = st.tag + (brighten ? " · brightened to show detail" : "");
   const bb = $("brightbtn");
   bb.hidden = !linearStage;
@@ -221,9 +386,19 @@ function loupeOrigin() {
 function drawLoupe() {
   const [x0, y0] = loupeOrigin();
   const brighten = state.stage < 4;
-  const data = state.session.region(state.stage, x0, y0, LOUPE_W, LOUPE_H, brighten);
-  const img = new ImageData(new Uint8ClampedArray(data.buffer, data.byteOffset, data.byteLength), LOUPE_W, LOUPE_H);
-  $("zoom").getContext("2d").putImageData(img, 0, 0);
+  const paint = (id, data) => {
+    const img = new ImageData(new Uint8ClampedArray(data.buffer, data.byteOffset, data.byteLength), LOUPE_W, LOUPE_H);
+    $(id).getContext("2d").putImageData(img, 0, 0);
+  };
+  const s = state.session;
+  const t = state.tone;
+  if (state.stage === TONE_STAGE && !isPlainOutput()) {
+    const region = (white) => s.tone_region(x0, y0, LOUPE_W, LOUPE_H, toneExposure(), white);
+    paint("zoom", region(t.view === "roll" ? t.white : CLIP_WHITE));
+    if (t.view === "split") paint("zoomroll", region(t.white));
+  } else {
+    paint("zoom", s.region(state.stage, x0, y0, LOUPE_W, LOUPE_H, brighten));
+  }
   const { out_w, out_h } = state.info;
   const box = $("loupebox").style;
   box.left = (x0 / out_w) * 100 + "%";
@@ -322,8 +497,11 @@ function trace(x, y) {
     val: `<span class="chip" style="background:${hex}"></span><b>${rgb8.join(", ")}</b> <span class="k">${hex} · 16-bit ${t.srgb16.map(fmtInt).join(", ")}</span><br>${src("tone::encode_srgb16_into")}`,
   });
 
+  const toned = toneTrace(t.x, t.y, bayer);
+  if (toned) items.push(toned);
+
   // Which ticket rows belong to the current stage.
-  const on = { 0: [0], 1: [0], 2: [1], 3: [2, 3], 4: [4] }[state.stage] || [];
+  const on = { 0: [0], 1: [0], 2: [1], 3: [2, 3], 4: [4, 5] }[state.stage] || [];
   $("ticket").innerHTML = items.map((it, i) => `
     <li class="${it.skip ? "skip" : ""} ${on.includes(i) ? "on" : ""}">
       <span class="no">${i + 1}</span>
@@ -337,9 +515,42 @@ function trace(x, y) {
   updateReticle(t.x, t.y);
 }
 
+// The same pixel through the tone map, next to a hard clip at that exposure.
+function toneTrace(x, y, bayer) {
+  if (state.tone.error) return null;
+  let t;
+  try {
+    t = JSON.parse(state.session.tone_trace_json(x, y, toneExposure(), state.tone.white));
+  } catch (e) {
+    return { what: "Tone map", skip: true, val: `not available for this file: ${e.message || e}` };
+  }
+  const src = (s) => `<span class="src">${s}</span>`;
+  const path = (name, p) => {
+    const rgb = bayer ? p.srgb8 : [p.srgb8[0], p.srgb8[0], p.srgb8[0]];
+    const css = `rgb(${rgb.join(",")})`;
+    return `${name} ${p.mapped.map((v) => fmt(v, 4)).join(", ")} → <span class="chip" style="background:${css}"></span><b>${rgb.join(", ")}</b> <span class="k">16-bit ${p.srgb16.map(fmtInt).join(", ")}</span>`;
+  };
+  const e = toneExposure();
+  const exposed = t.scene.map((v) => v * e);
+  const over = exposed.map((v, c) => (v > 1 ? (bayer ? CH_NAME[c] : "value") : null)).filter(Boolean);
+  const note = (e === 1 ? "" : `<br>× ${e} = ${exposed.map((v) => fmt(v, 4)).join(", ")}`) +
+    (over.length ? ` <span class="k">${over.join(", ")} above 1.0</span>` : "") +
+    (e === 1 ? "" : `<br>${src("derived here for display")}`);
+  return {
+    what: `Tone map, exposure ${e}, white point ${state.tone.white}`,
+    val: `${bayer ? "unclamped linear" : "linear"} <b>${t.scene.map((v) => fmt(v, 4)).join(", ")}</b><br>` +
+      `${src(bayer ? "color::srgb_linear_plane_rows_f32_into" : "tone::to_linear_f32_into")}${note}<br>` +
+      `${path("hard clip", t.clip)}<br>${path("rolled off", t.roll)}<br>` +
+      src("tone::tone_map_f32_into (hard clip = white point 1) · tone::encode_srgb16_from_f32_into, encode_srgb8_from_f32_into"),
+  };
+}
+
 function updateReticle(x, y) {
+  document.querySelectorAll(".loupe-reticle").forEach((el) => placeReticle(el.style, x, y));
+}
+
+function placeReticle(ret, x, y) {
   const [x0, y0] = loupeOrigin();
-  const ret = $("zoomreticle").style;
   if (x >= x0 && x < x0 + LOUPE_W && y >= y0 && y < y0 + LOUPE_H) {
     ret.display = "block";
     ret.left = ((x - x0) / LOUPE_W) * 100 + "%";
@@ -365,6 +576,31 @@ function zoomCoords(ev, zoom) {
   const lx = Math.max(0, Math.min(LOUPE_W - 1, Math.floor(((ev.clientX - r.left) / r.width) * LOUPE_W)));
   const ly = Math.max(0, Math.min(LOUPE_H - 1, Math.floor(((ev.clientY - r.top) / r.height) * LOUPE_H)));
   return [x0 + lx, y0 + ly];
+}
+
+function wireLoupe(zoom, cross) {
+  const traceFromZoom = (ev) => {
+    if (!state.session) return;
+    const [x, y] = zoomCoords(ev, zoom);
+    state.hover = [x, y];
+    const { out_w, out_h } = state.info;
+    cross.style.display = "block";
+    cross.style.left = ((x + 0.5) / out_w) * 100 + "%";
+    cross.style.top = ((y + 0.5) / out_h) * 100 + "%";
+    trace(x, y);
+  };
+  zoom.addEventListener("mousemove", traceFromZoom);
+  zoom.addEventListener("pointerdown", (ev) => {
+    if (ev.pointerType === "touch") { zoom.setPointerCapture(ev.pointerId); traceFromZoom(ev); }
+  });
+  zoom.addEventListener("pointermove", (ev) => {
+    if (ev.pointerType === "touch") traceFromZoom(ev);
+  });
+  zoom.addEventListener("mouseleave", () => {
+    state.hover = null;
+    cross.style.display = "none";
+    if (state.session) trace(...state.loupe);
+  });
 }
 
 function wireInteractions() {
@@ -395,29 +631,9 @@ function wireInteractions() {
     ev.stopPropagation();
     toggleBrighten();
   });
-  const zoom = $("zoom");
-  const traceFromZoom = (ev) => {
-    if (!state.session) return;
-    const [x, y] = zoomCoords(ev, zoom);
-    state.hover = [x, y];
-    const { out_w, out_h } = state.info;
-    cross.style.display = "block";
-    cross.style.left = ((x + 0.5) / out_w) * 100 + "%";
-    cross.style.top = ((y + 0.5) / out_h) * 100 + "%";
-    trace(x, y);
-  };
-  zoom.addEventListener("mousemove", traceFromZoom);
-  zoom.addEventListener("pointerdown", (ev) => {
-    if (ev.pointerType === "touch") { zoom.setPointerCapture(ev.pointerId); traceFromZoom(ev); }
-  });
-  zoom.addEventListener("pointermove", (ev) => {
-    if (ev.pointerType === "touch") traceFromZoom(ev);
-  });
-  zoom.addEventListener("mouseleave", () => {
-    state.hover = null;
-    cross.style.display = "none";
-    if (state.session) trace(...state.loupe);
-  });
+  wireTone();
+  wireLoupe($("zoom"), cross);
+  wireLoupe($("zoomroll"), cross);
 
   $("prev").addEventListener("click", () => step(-1));
   $("next").addEventListener("click", () => step(1));
@@ -514,6 +730,10 @@ async function develop(bytes, meta) {
   state.session = session;
   state.info = JSON.parse(session.info_json());
   state.previews.clear();
+  state.tone.images.clear();
+  state.tone.error = null;
+  $("tonehash").textContent = "not computed yet";
+  $("tonehashbtn").disabled = false;
   if (!meta.isCorrupt) {
     state.bytes = bytes;
     state.cleanMeta = { name: meta.name, credit: meta.credit };
@@ -528,7 +748,7 @@ async function develop(bytes, meta) {
   const cam = [state.info.make, state.info.model].filter(Boolean).join(" ").replace(/^(\w+) \1 /i, "$1 ") || "Unknown camera";
   $("filename").textContent = meta.name;
   $("filemeta").textContent = `${cam} · ${meta.credit}`;
-  $("eyebrow").textContent = `irradiance 0.3.1 · ${cam} · ${fmtInt(state.info.raw_w)} × ${fmtInt(state.info.raw_h)} photosites`;
+  $("eyebrow").textContent = `irradiance 0.3.2 · ${cam} · ${fmtInt(state.info.raw_w)} × ${fmtInt(state.info.raw_h)} photosites`;
   buildKeys();
   if (!stageAllowed(state.stage)) state.stage = 0;
   showStage(state.stage);

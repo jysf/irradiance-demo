@@ -12,14 +12,18 @@ bundled sample) and step through what happens to it:
    directional interpolation (`demosaic::demosaic_into`)
 4. **White balance + colour matrix**, crop and orientation (`color::develop_color_into`,
    or `develop::develop_into` for monochrome sensors)
-5. **Tone curve:** sRGB encoding (`tone::encode_srgb16_into`)
+5. **Tone curve:** sRGB encoding (`tone::encode_srgb16_into`), which clips at
+   white, side by side with irradiance's highlight roll-off
+   (`tone::tone_map_f32_into`, extended Reinhard), with exposure and white-point
+   sliders
 
 It also has:
 
 - **One pixel, all the way through.** Hover anywhere to see that pixel's raw
   count, its filter colour, which way the demosaic's gradient classifier
   interpolated and from which neighbours, the white
-  balance and colour matrix, and the final sRGB value. Values labelled with a
+  balance and colour matrix, the final sRGB value, and the same pixel through
+  the tone map. Values labelled with a
   library call are exactly what irradiance produced.
 - **What it cost.** Per-step timings, the buffers the page allocated, the
   network requests made while developing (zero), and a SHA-256 of the output.
@@ -94,11 +98,28 @@ wasm32 standard library.
 cd demo-core
 cargo run --release --bin hash -- ../web/sample/nikon-d300s-cc0.dng
 # sha256  72f319601d913714e32539146582e4869513375c43f3ba08f33fdbd52a97807e
+# tonemap 2f774ac0a3cf44f5e12542a0c43726328cd7a1a792aa8e1d6cb9525251aef8b9
 ```
 
 The page shows the same hash for the same file. irradiance's tone curve is a
 lookup table rather than `powf`, so the output does not depend on the
 platform's maths library.
+
+The `tonemap` line is the same image rolled off by the tone map at the
+library's defaults (exposure 1, white point 4). `--exposure E` and
+`--white-point W` change them, and the page can compute the hash for whatever
+its sliders are set to.
+
+Both sides of the page's comparison start from the library's unclamped plane
+(`color::srgb_linear_plane_rows_f32_into`), because the default 16-bit linear
+output has already lost everything above 1.0. The clipped side is the same tone
+map with white point 1, which the library documents as a hard clip. `--verify`
+compares it with the default output on every pixel: on the sample 0.02% of
+samples differ, by at most 10 of 65535 encoded codes, from the plane's `f32`
+rounding. That plane comes before any lens warp, so on files that carry one the
+comparison's geometry differs slightly from the final output. The full-frame
+view maps averaged pixels to keep the sliders quick; the loupe, trace and hash
+use every pixel.
 
 `--verify` also checks the page's own bookkeeping (mapping output pixels back
 to photosites, and the colour matrix it recovers for the trace) against the
@@ -123,7 +144,7 @@ preset into `DIR` and prints each file's SHA-256, so the page's download can
 be checked natively (for example with Adobe's `dng_validate`). It writes the
 lens warp as the page's default does; add `--no-lens-warp` to leave it out.
 `just test` also checks the sample's Red-mix DNG against a reference hash
-(`c5e1645f…`); the browser writes the same bytes.
+(`69ce6116…`); the browser writes the same bytes.
 
 ## Limits
 

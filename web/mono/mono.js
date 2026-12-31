@@ -222,7 +222,7 @@ async function openBytes(bytes, meta) {
   const cam = [state.info.make, state.info.model].filter(Boolean).join(" ").replace(/^(\w+) \1 /i, "$1 ") || "Unknown camera";
   $("filename").textContent = meta.name;
   $("filemeta").textContent = `${cam} · ${meta.credit}`;
-  $("eyebrow").textContent = `irradiance 0.3.1 · ${cam} · ${fmtInt(state.info.raw_w)} × ${fmtInt(state.info.raw_h)} photosites`;
+  $("eyebrow").textContent = `irradiance 0.3.2 · ${cam} · ${fmtInt(state.info.raw_w)} × ${fmtInt(state.info.raw_h)} photosites`;
   $("lensctl").hidden = !state.info.lens_warp;
   updateLensNote();
   $("dlnote").textContent = "";

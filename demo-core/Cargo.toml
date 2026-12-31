@@ -11,7 +11,7 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 # The published crate, exactly as an adopter would use it.
-irradiance = { version = "0.3.1", features = ["write"] }
+irradiance = { version = "0.3.2", features = ["write"] }
 sha2 = "0.10"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]

@@ -291,7 +291,7 @@ impl MonoFile {
         // A distinct UniqueCameraModel, so no reader applies the colour
         // camera's profile to a monochrome file.
         let unique = dng_ascii(&format!("{base_model} monochrome mix ({label})")).unwrap_or(base_model);
-        let software = format!("irradiance mono demo, irradiance 0.3.1, mix {label}");
+        let software = format!("irradiance mono demo, irradiance 0.3.2, mix {label}");
         let default_crop = match (s.default_crop_origin, s.default_crop_size) {
             (Some(o), Some(sz)) => Some((o, sz)),
             _ => None,

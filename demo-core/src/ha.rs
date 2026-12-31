@@ -1,4 +1,4 @@
-//! Explains irradiance 0.3.1's Hamilton-Adams demosaic for ONE photosite.
+//! Explains irradiance 0.3.2's Hamilton-Adams demosaic for ONE photosite.
 //!
 //! The library does not expose its intermediate decisions, so this module
 //! re-derives them from the documented kernel (`irradiance::demosaic`, pass 1
