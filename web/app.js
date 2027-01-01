@@ -177,8 +177,13 @@ function toneImage(white, asOutput) {
   return images.get(key);
 }
 
-// With the exposure untouched, "Hard clip" is the plain output of this page.
-function isPlainOutput() { return state.tone.error || (state.tone.view === "clip" && state.tone.ev === 0); }
+// With the exposure untouched, "Hard clip" is the plain output of this page. Not
+// on a file with a lens warp: only the plain output has it applied, so the
+// picture would jump as soon as the exposure or the view changed.
+function isPlainOutput() {
+  const t = state.tone;
+  return t.error || (t.view === "clip" && t.ev === 0 && !state.info.lens_warp);
+}
 
 function drawTonePlate() {
   const t = state.tone;
@@ -228,7 +233,7 @@ function syncToneControls() {
   cap.hidden = !on || !(t.error || state.info.lens_warp);
   cap.textContent = t.error
     ? `No tone comparison for this file: ${t.error}`
-    : "This file has a lens correction. The comparison is made before it, so its geometry differs slightly from the final output.";
+    : "This file has a lens correction, and all three views here leave it out. They line up with each other, but away from the centre things can sit in a different place than in the final output, by more than 100 pixels with some lenses. Step 4 shows the final geometry.";
 }
 
 let toneTimer = null;
@@ -525,6 +530,8 @@ function toneTrace(x, y, bayer) {
     return { what: "Tone map", skip: true, val: `not available for this file: ${e.message || e}` };
   }
   const src = (s) => `<span class="src">${s}</span>`;
+  const warp = state.info.lens_warp
+    ? `<span class="k">before the lens correction: away from the centre this can be a different point of the scene than the Tone curve row</span><br>` : "";
   const path = (name, p) => {
     const rgb = bayer ? p.srgb8 : [p.srgb8[0], p.srgb8[0], p.srgb8[0]];
     const css = `rgb(${rgb.join(",")})`;
@@ -538,7 +545,7 @@ function toneTrace(x, y, bayer) {
     (e === 1 ? "" : `<br>${src("derived here for display")}`);
   return {
     what: `Tone map, exposure ${e}, white point ${state.tone.white}`,
-    val: `${bayer ? "unclamped linear" : "linear"} <b>${t.scene.map((v) => fmt(v, 4)).join(", ")}</b><br>` +
+    val: `${warp}${bayer ? "unclamped linear" : "linear"} <b>${t.scene.map((v) => fmt(v, 4)).join(", ")}</b><br>` +
       `${src(bayer ? "color::srgb_linear_plane_rows_f32_into" : "tone::to_linear_f32_into")}${note}<br>` +
       `${path("hard clip", t.clip)}<br>${path("rolled off", t.roll)}<br>` +
       src("tone::tone_map_f32_into (hard clip = white point 1) · tone::encode_srgb16_from_f32_into, encode_srgb8_from_f32_into"),
